@@ -93,7 +93,7 @@ export const createStateElements = (
   const ids = getStableIds(layout, byRawId);
   const byStableId = new Map(layout.nodes.map((node) => [ids.get(node.id)!, node]));
   const edges = createStateEdges(layout, ids, settings);
-  const handles = getStateHandles(edges, byStableId);
+  const handles = createHandles(edges, (nodeId) => byStableId.get(nodeId)!);
   const nodes = layout.nodes.map((node) =>
     createStateNode({ node, ids, nodes: byRawId, handles, settings }),
   );
@@ -120,15 +120,18 @@ export const createLayoutHost = (id: string, fontFamily: string) => {
   return host;
 };
 
-const getStateHandles = (edges: Edge<StateEdgeData>[], nodes: Map<string, StateLayoutNode>) => {
+export const createHandles = (
+  edges: Edge<Pick<StateEdgeData, 'points'>>[],
+  getFrame: (nodeId: string) => Pick<StateLayoutNode, 'x' | 'y' | 'width' | 'height'>,
+) => {
   const entries = edges.flatMap((edge) => {
     const points = edge.data!.points;
-    const source = createHandle(edge.sourceHandle!, 'source', points[0], nodes.get(edge.source)!);
+    const source = createHandle(edge.sourceHandle!, 'source', points[0], getFrame(edge.source));
     const target = createHandle(
       edge.targetHandle!,
       'target',
       points[points.length - 1],
-      nodes.get(edge.target)!,
+      getFrame(edge.target),
     );
     return [
       { nodeId: edge.source, handle: source },

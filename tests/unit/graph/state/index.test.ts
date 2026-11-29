@@ -45,6 +45,57 @@ const transition = {
 const layout = { nodes: [state, parent], edges: [transition] };
 
 const stateDiagramAdapterCases = {
+  'preserves source-before-target handle order and geometry for self-loops': () => {
+    const result = create();
+    const [edge] = result.edges;
+    const node = result.nodes.find(({ id }) => id === edge.source)!;
+    expect(node.data.handles).toEqual([
+      { id: edge.sourceHandle, type: 'source', x: 100, y: 14, position: 'right' },
+      { id: edge.targetHandle, type: 'target', x: 100, y: 26, position: 'right' },
+    ]);
+  },
+  'keeps parallel self-loop handles distinct and in edge traversal order': () => {
+    const parallel = Object.assign({}, transition, {
+      id: 'edge1',
+      points: [
+        { x: 50, y: 90 },
+        { x: 50, y: 110 },
+      ],
+    });
+    const result = create({ nodes: layout.nodes, edges: [transition, parallel] });
+    const [first, second] = result.edges;
+    const node = result.nodes.find(({ id }) => id === first.source)!;
+    expect(first.id).not.toBe(second.id);
+    expect(node.data.handles).toEqual([
+      { id: first.sourceHandle, type: 'source', x: 100, y: 14, position: 'right' },
+      { id: first.targetHandle, type: 'target', x: 100, y: 26, position: 'right' },
+      { id: second.sourceHandle, type: 'source', x: 0, y: 10, position: 'left' },
+      { id: second.targetHandle, type: 'target', x: 0, y: 30, position: 'left' },
+    ]);
+  },
+  'uses each endpoint frame for its handle coordinates': () => {
+    const incoming = Object.assign({}, transition, {
+      start: 'Active',
+      points: [
+        { x: 400, y: 200 },
+        { x: 100, y: 80 },
+      ],
+    });
+    const result = create({ nodes: layout.nodes, edges: [incoming] });
+    const [edge] = result.edges;
+    expect(result.nodes[0].data.handles).toEqual([
+      { id: edge.sourceHandle, type: 'source', x: 400, y: 200, position: 'right' },
+    ]);
+    expect(result.nodes[1].data.handles).toEqual([
+      { id: edge.targetHandle, type: 'target', x: 50, y: 0, position: 'top' },
+    ]);
+  },
+  'keeps empty graphs and disconnected nodes without handles': () => {
+    expect(create({ nodes: [], edges: [] })).toEqual({ nodes: [], edges: [] });
+    const result = create({ nodes: [parent], edges: [] });
+    expect(result.nodes[0].data.handles).toEqual([]);
+    expect(result.edges).toEqual([]);
+  },
   'uses IDs safe for React Flow attribute selectors': () => {
     const result = create();
     const ids = result.nodes.map((node) => node.id).concat(result.edges.map((edge) => edge.id));
@@ -170,6 +221,11 @@ describe('state diagram adapter', () => {
     { nodes: [parent], edges: [transition] },
     { nodes: [state], edges: [] },
     { nodes: [parent, parent], edges: [] },
+    { nodes: layout.nodes, edges: [Object.assign({}, transition, { points: [] })] },
+    {
+      nodes: layout.nodes,
+      edges: [Object.assign({}, transition, { points: [{ x: 150, y: 94 }] })],
+    },
   ])('rejects incompatible data instead of guessing', (value) => {
     expect(() => readStateLayout(value)).toThrow('incompatible');
   });

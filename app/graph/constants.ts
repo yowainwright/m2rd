@@ -154,12 +154,12 @@ export const CANVAS_BACKGROUND_OPTIONS: Array<{
     value: 'gradient',
   },
   {
-    label: 'Aurora shader',
+    label: 'Aurora',
     preview: 'linear-gradient(135deg, currentColor, transparent 70%)',
     value: 'aurora',
   },
   {
-    label: 'Gradient mesh shader',
+    label: 'Gradient mesh',
     preview:
       'radial-gradient(circle at 25% 25%, currentColor, transparent 60%), linear-gradient(135deg, currentColor, transparent)',
     value: 'gradient-mesh',

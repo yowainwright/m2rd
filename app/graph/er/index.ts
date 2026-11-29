@@ -1,9 +1,8 @@
-import { Array as EffectArray } from 'effect';
 import mermaid from 'mermaid';
 import type { Edge, Node } from 'reactflow';
 import type { GraphElements, TranslationSettings } from '../types';
 import type { StateHandle } from '../state/types';
-import { createHandle, createLayoutHost, getTopLeft } from '../state';
+import { createHandles, createLayoutHost, getTopLeft } from '../state';
 import { createEdgeStyle, createSequenceStyle } from '../utils';
 import { decodeClassLabel } from '../class/utils';
 import { ER_EDGE_TYPE, ER_NODE_TYPE } from './constants';
@@ -66,7 +65,7 @@ const createErElements = (
   });
   const geometry = new Map(entries);
   const edges = createErEdges({ graphics, id, metadata, ids, settings });
-  const handles = createErHandles(edges, geometry);
+  const handles = createHandles(edges, (nodeId) => geometry.get(nodeId)!.frame);
   const nodes = entries.map(([nodeId, shape]) => createErNode(nodeId, shape, handles, settings));
   return { nodes, edges };
 };
@@ -85,34 +84,6 @@ const createErNode = (
     style: createSequenceStyle(settings),
   });
   return { id, position, style, data, type: ER_NODE_TYPE, connectable: false, deletable: false };
-};
-
-const createErHandles = (edges: Edge<ErEdgeData>[], geometry: ReadonlyMap<string, ErGeometry>) => {
-  const entries = edges.flatMap((edge) => {
-    const points = edge.data!.points;
-    const source = createHandle(
-      edge.sourceHandle!,
-      'source',
-      points[0],
-      geometry.get(edge.source)!.frame,
-    );
-    const target = createHandle(
-      edge.targetHandle!,
-      'target',
-      points[points.length - 1],
-      geometry.get(edge.target)!.frame,
-    );
-    return [
-      { node: edge.source, handle: source },
-      { node: edge.target, handle: target },
-    ];
-  });
-  const grouped = EffectArray.groupBy(entries, ({ node }) => node);
-  const handles = Array.from(Object.entries(grouped), ([id, items]) => {
-    const values = items.map(({ handle }) => handle);
-    return [id, values] as const;
-  });
-  return new Map(handles);
 };
 
 const createErEdges = ({
