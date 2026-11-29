@@ -1,10 +1,10 @@
-import { Schema } from 'effect';
+import { Schema, type Types } from 'effect';
 import type { CSSProperties } from 'react';
 import type { Edge, Node, Viewport } from 'reactflow';
 import type Dexie from 'dexie';
 import type { EntityTable } from 'dexie';
 
-export type GraphInputFormat = 'mermaid';
+export type GraphInputFormat = GraphInput['format'];
 export type GraphDiagramType =
   | 'flowchart'
   | 'sequence'
@@ -27,50 +27,15 @@ export class GraphRenderError extends Error {
   }
 }
 
-export type CanvasBackground =
-  | 'aurora'
-  | 'dot-pattern'
-  | 'gradient'
-  | 'gradient-mesh'
-  | 'grid'
-  | 'none'
-  | 'pattern-checkerboard'
-  | 'pattern-diamond'
-  | 'pattern-diagonal'
-  | 'pattern-polka-pin';
-export type GradientDirection = 'horizontal' | 'radial' | 'vertical';
-export type GraphGradientSettings = {
-  colorA: string;
-  colorB: string;
-  direction: GradientDirection;
-  split: number;
-};
-export type GraphPatternSettings = {
-  backgroundColor: string;
-  color: string;
-  density: number;
-};
-export type GraphShaderSettings = {
-  aurora: {
-    colorA: string;
-    colorB: string;
-    colorC: string;
-  };
-  gradientMesh: {
-    colorA: string;
-    colorB: string;
-  };
-};
-export type NodeBorder = 'dashed' | 'dotted' | 'none' | 'solid';
-export type NodeShape = 'circle' | 'cylinder' | 'diamond' | 'rectangle' | 'square';
-export type NodeShadow = 'none' | 'soft' | 'strong';
-export type NodeSurface =
-  | 'gradient'
-  | 'pattern-diagonal'
-  | 'pattern-dots'
-  | 'pattern-grid'
-  | 'pattern-polka-pin'
-  | 'solid';
+export type CanvasBackground = GraphCanvasSettings['background'];
+export type GradientDirection = GraphGradientSettings['direction'];
+export type GraphGradientSettings = Types.Mutable<Schema.Schema.Type<typeof GraphGradientSchema>>;
+export type GraphPatternSettings = GraphCanvasSettings['pattern'];
+export type GraphShaderSettings = GraphCanvasSettings['shader'];
+export type NodeBorder = GraphTranslationSettings['nodeBorder'];
+export type NodeShape = GraphTranslationSettings['nodeShape'];
+export type NodeShadow = GraphTranslationSettings['nodeShadow'];
+export type NodeSurface = GraphTranslationSettings['nodeSurface'];
 
 export type FlowNodeRecord = { domId: string; id: string; label: string };
 
@@ -170,31 +135,11 @@ export type GraphRenderResult = {
   elements: GraphElements;
 };
 
-export type GraphTranslationSettings = {
-  edgeAnimation: 'flow' | 'none' | 'pulse' | 'surge';
-  edgeColor: string;
-  edgeMarker: 'arrow' | 'arrowclosed' | 'none';
-  edgeType: 'default' | 'smoothstep' | 'step' | 'straight';
-  edgeWidth: number;
-  fontFamily: string;
-  inverseColor: string;
-  nodeGradient: GraphGradientSettings;
-  nodeBorder: NodeBorder;
-  nodeShape: NodeShape;
-  nodeShadow: NodeShadow;
-  nodeSurface: NodeSurface;
-  primaryColor: string;
-};
+export type GraphTranslationSettings = Types.DeepMutable<
+  Schema.Schema.Type<typeof GraphSettingsSchema>
+>;
 
-export type GraphCanvasSettings = {
-  background: CanvasBackground;
-  gradient: GraphGradientSettings;
-  pattern: GraphPatternSettings;
-  shader: GraphShaderSettings;
-  gridVisible: boolean;
-  locked: boolean;
-  snapToGrid: boolean;
-};
+export type GraphCanvasSettings = Types.DeepMutable<Schema.Schema.Type<typeof GraphCanvasSchema>>;
 
 export type GraphTranslationView = {
   canvas?: GraphCanvasSettings;
@@ -205,22 +150,9 @@ export type GraphTranslationView = {
   viewport?: Viewport;
 };
 
-export type GraphWorkspace = {
-  activeInputId: string | null;
-  activeTranslationId: string | null;
-  id: string;
-  name: string;
-  updatedAt: string;
-};
+export type GraphWorkspace = Types.Mutable<Schema.Schema.Type<typeof GraphWorkspaceSchema>>;
 
-export type GraphInput = {
-  format: GraphInputFormat;
-  id: string;
-  source: string;
-  updatedAt: string;
-  version: number;
-  workspaceId: string;
-};
+export type GraphInput = Types.Mutable<Schema.Schema.Type<typeof GraphInputSchema>>;
 
 export type GraphVersion = Pick<GraphInput, 'id' | 'updatedAt' | 'version'>;
 

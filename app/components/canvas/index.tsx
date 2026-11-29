@@ -1,24 +1,14 @@
 'use client';
 
-import { Aurora, MeshGradient, Shader } from 'shaders/react';
 import { createGradientImage } from '@/app/graph';
 import { DEFAULT_CANVAS_SETTINGS } from '@/app/graph/constants';
 import { cn } from '@/app/lib/utils';
 import {
-  AURORA_SETTINGS,
   CANVAS_BACKGROUND_CLASS_NAME,
-  GRADIENT_MESH_SETTINGS,
   SHADER_BACKGROUND_CLASS_NAME,
   SHADER_CONTAINER_CLASS_NAME,
-  SHADER_LAYER_CLASS_NAME,
 } from './constants';
-import type {
-  AuroraLayerProps,
-  AuroraShadersProps,
-  CanvasBackgroundProps,
-  GradientMeshLayerProps,
-  GradientMeshShadersProps,
-} from './types';
+import type { AuroraShadersProps, CanvasBackgroundProps, GradientMeshShadersProps } from './types';
 import {
   getAuroraFallbackBackground,
   getGradientMeshFallbackBackground,
@@ -36,7 +26,7 @@ export const CanvasBackground = ({ gradient, pattern, preset, shader }: CanvasBa
   if (preset === 'aurora') {
     return (
       <div className={CANVAS_BACKGROUND_CLASS_NAME}>
-        <AuroraShaders className={SHADER_BACKGROUND_CLASS_NAME} {...shader.aurora} />
+        <AuroraBackground className={SHADER_BACKGROUND_CLASS_NAME} {...shader.aurora} />
       </div>
     );
   }
@@ -44,7 +34,7 @@ export const CanvasBackground = ({ gradient, pattern, preset, shader }: CanvasBa
   if (preset === 'gradient-mesh') {
     return (
       <div className={CANVAS_BACKGROUND_CLASS_NAME}>
-        <GradientMeshShaders className={SHADER_BACKGROUND_CLASS_NAME} {...shader.gradientMesh} />
+        <GradientMeshBackground className={SHADER_BACKGROUND_CLASS_NAME} {...shader.gradientMesh} />
       </div>
     );
   }
@@ -53,7 +43,7 @@ export const CanvasBackground = ({ gradient, pattern, preset, shader }: CanvasBa
   return <div className={CANVAS_BACKGROUND_CLASS_NAME} style={style} />;
 };
 
-const AuroraShaders = ({
+const AuroraBackground = ({
   className,
   colorA = DEFAULT_CANVAS_SETTINGS.shader.aurora.colorA,
   colorB = DEFAULT_CANVAS_SETTINGS.shader.aurora.colorB,
@@ -64,20 +54,10 @@ const AuroraShaders = ({
   const fallbackBackground = getAuroraFallbackBackground(colorA, colorB, colorC);
   const backgroundStyle = Object.assign({}, { backgroundImage: fallbackBackground }, style);
   const containerClassName = cn(SHADER_CONTAINER_CLASS_NAME, className);
-  return (
-    <div className={containerClassName} style={backgroundStyle} {...props}>
-      <AuroraLayer colorA={colorA} colorB={colorB} colorC={colorC} />
-    </div>
-  );
+  return <div className={containerClassName} style={backgroundStyle} {...props} />;
 };
 
-const AuroraLayer = ({ colorA, colorB, colorC }: AuroraLayerProps) => (
-  <Shader className={SHADER_LAYER_CLASS_NAME}>
-    <Aurora {...AURORA_SETTINGS} colorA={colorA} colorB={colorB} colorC={colorC} />
-  </Shader>
-);
-
-const GradientMeshShaders = ({
+const GradientMeshBackground = ({
   className,
   colorA = DEFAULT_CANVAS_SETTINGS.shader.gradientMesh.colorA,
   colorB = DEFAULT_CANVAS_SETTINGS.shader.gradientMesh.colorB,
@@ -87,15 +67,5 @@ const GradientMeshShaders = ({
   const fallbackBackground = getGradientMeshFallbackBackground(colorA, colorB);
   const backgroundStyle = Object.assign({}, { backgroundImage: fallbackBackground }, style);
   const containerClassName = cn(SHADER_CONTAINER_CLASS_NAME, className);
-  return (
-    <div className={containerClassName} style={backgroundStyle} {...props}>
-      <GradientMeshLayer colorA={colorA} colorB={colorB} />
-    </div>
-  );
+  return <div className={containerClassName} style={backgroundStyle} {...props} />;
 };
-
-const GradientMeshLayer = ({ colorA, colorB }: GradientMeshLayerProps) => (
-  <Shader className={SHADER_LAYER_CLASS_NAME}>
-    <MeshGradient {...GRADIENT_MESH_SETTINGS} colorA={colorA} colorB={colorB} />
-  </Shader>
-);

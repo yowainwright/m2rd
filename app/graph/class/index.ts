@@ -1,10 +1,9 @@
-import { Array as EffectArray } from 'effect';
 import mermaid from 'mermaid';
 import mermaidMetadata from 'mermaid/package.json' with { type: 'json' };
 import type { Edge, Node } from 'reactflow';
 import type { GraphElements, TranslationSettings } from '../types';
 import type { StateHandle } from '../state/types';
-import { createHandle, createLayoutHost, getTopLeft } from '../state';
+import { createHandles, createLayoutHost, getTopLeft } from '../state';
 import { createEdgeStyle, createSequenceStyle } from '../utils';
 import { CLASS_EDGE_TYPE, CLASS_NODE_TYPE } from './constants';
 import {
@@ -59,7 +58,7 @@ const createClassElements = (
   });
   const geometry = new Map(entries);
   const edges = createClassEdges(graphics, id, metadata, settings);
-  const handles = createClassHandles(edges, geometry);
+  const handles = createHandles(edges, (nodeId) => geometry.get(nodeId)!.frame);
   const nodes = metadata.nodes.map((node) => createClassNode(node, geometry, handles, settings));
   return { nodes: orderClassNodes(nodes), edges };
 };
@@ -99,34 +98,6 @@ const orderClassNodes = (nodes: Node<ClassNodeData>[]) => {
   };
   nodes.forEach(visit);
   return Array.from(ordered.values());
-};
-
-const createClassHandles = (edges: Edge<ClassEdgeData>[], geometry: Map<string, ClassGeometry>) => {
-  const entries = edges.flatMap((edge) => {
-    const points = edge.data!.points;
-    const source = createHandle(
-      edge.sourceHandle!,
-      'source',
-      points[0],
-      geometry.get(edge.source)!.frame,
-    );
-    const target = createHandle(
-      edge.targetHandle!,
-      'target',
-      points[points.length - 1],
-      geometry.get(edge.target)!.frame,
-    );
-    return [
-      { node: edge.source, handle: source },
-      { node: edge.target, handle: target },
-    ];
-  });
-  const grouped = EffectArray.groupBy(entries, ({ node }) => node);
-  const handles = Array.from(Object.entries(grouped), ([node, items]) => {
-    const values = items.map(({ handle }) => handle);
-    return [node, values] as const;
-  });
-  return new Map(handles);
 };
 
 const createClassEdges = (

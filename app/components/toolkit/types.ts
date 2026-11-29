@@ -1,4 +1,4 @@
-import type { ChangeEvent, ChangeEventHandler } from 'react';
+import type { ChangeEvent, ChangeEventHandler, ReactNode } from 'react';
 import type { Edge, Node } from 'reactflow';
 import type {
   CanvasBackground,
@@ -58,6 +58,16 @@ export type ShaderColorFieldProps = {
   label: string;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
   value: string;
+};
+
+export type SelectFieldProps = {
+  id: string;
+  label: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  children: ReactNode;
+  triggerClassName?: string;
+  contentClassName?: string;
 };
 
 export type NodeToolProps = {

@@ -35,6 +35,7 @@ import type {
   PatternFieldsProps,
   ShaderColorFieldProps,
   ShaderToolsProps,
+  SelectFieldProps,
 } from './types';
 import { createShaderColorHandler, getPatternPreviewStyle, isPatternBackground } from './utils';
 
@@ -47,8 +48,20 @@ export const NodeTools = (props: NodeToolProps) => {
         {TOOLKIT_LABELS.nodes}
       </FieldLegend>
       <FieldGroup className="grid grid-cols-12 gap-x-3 gap-y-3">
-        <NodeFill {...props} />
-        {showDetails && <NodeText {...props} />}
+        <ColorField
+          id="node-fill"
+          label={TOOLKIT_LABELS.fill}
+          onChange={props.onFillUpdate}
+          value={props.fillValue}
+        />
+        {showDetails && (
+          <ColorField
+            id="node-text"
+            label={TOOLKIT_LABELS.text}
+            onChange={props.onTextUpdate}
+            value={props.textValue}
+          />
+        )}
         {showDetails && <NodeBorder {...props} />}
         {showDetails && <NodeShadow {...props} />}
         {!props.preserveSemantics && <NodeShape {...props} />}
@@ -75,7 +88,12 @@ export const EdgeTools = (props: EdgeToolProps) => {
         {!props.preserveSemantics && <EdgeType {...props} />}
         {!props.preserveSemantics && <EdgeMarker {...props} />}
         {!props.preserveSemantics && <EdgeAnimation {...props} />}
-        <EdgeColor {...props} />
+        <ColorField
+          id="edge-color"
+          label={TOOLKIT_LABELS.color}
+          onChange={props.onColorUpdate}
+          value={props.colorValue}
+        />
         <EdgeWidth {...props} />
       </FieldGroup>
     </FieldSet>
@@ -99,40 +117,6 @@ export const CanvasTools = (props: CanvasToolProps) => {
   );
 };
 
-const NodeFill = (props: NodeToolProps) => {
-  return (
-    <Field className="col-span-3 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="node-fill">
-        {TOOLKIT_LABELS.fill}
-      </FieldLabel>
-      <Input
-        className="h-8 cursor-pointer p-0.5"
-        id="node-fill"
-        type="color"
-        value={props.fillValue}
-        onChange={props.onFillUpdate}
-      />
-    </Field>
-  );
-};
-
-const NodeText = (props: NodeToolProps) => {
-  return (
-    <Field className="col-span-3 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="node-text">
-        {TOOLKIT_LABELS.text}
-      </FieldLabel>
-      <Input
-        className="h-8 cursor-pointer p-0.5"
-        id="node-text"
-        type="color"
-        value={props.textValue}
-        onChange={props.onTextUpdate}
-      />
-    </Field>
-  );
-};
-
 const NodeBorder = (props: NodeToolProps) => {
   const borders = NODE_BORDER_OPTIONS.map((option) => (
     <SelectItem key={option.value} value={option.value}>
@@ -140,17 +124,14 @@ const NodeBorder = (props: NodeToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="node-border">
-        {TOOLKIT_LABELS.border}
-      </FieldLabel>
-      <Select onValueChange={props.onBorderUpdate} value={props.borderValue}>
-        <SelectTrigger className="h-8 px-2 text-xs" id="node-border">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>{borders}</SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id="node-border"
+      label={TOOLKIT_LABELS.border}
+      onValueChange={props.onBorderUpdate}
+      value={props.borderValue}
+    >
+      {borders}
+    </SelectField>
   );
 };
 
@@ -161,17 +142,14 @@ const NodeShadow = (props: NodeToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="node-shadow">
-        {TOOLKIT_LABELS.shadow}
-      </FieldLabel>
-      <Select onValueChange={props.onShadowUpdate} value={props.shadowValue}>
-        <SelectTrigger className="h-8 px-2 text-xs" id="node-shadow">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>{shadows}</SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id="node-shadow"
+      label={TOOLKIT_LABELS.shadow}
+      onValueChange={props.onShadowUpdate}
+      value={props.shadowValue}
+    >
+      {shadows}
+    </SelectField>
   );
 };
 
@@ -182,17 +160,14 @@ const NodeShape = (props: NodeToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="node-shape">
-        {TOOLKIT_LABELS.shape}
-      </FieldLabel>
-      <Select onValueChange={props.onShapeUpdate} value={props.shapeValue}>
-        <SelectTrigger className="h-8 px-2 text-xs" id="node-shape">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>{shapes}</SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id="node-shape"
+      label={TOOLKIT_LABELS.shape}
+      onValueChange={props.onShapeUpdate}
+      value={props.shapeValue}
+    >
+      {shapes}
+    </SelectField>
   );
 };
 
@@ -210,17 +185,14 @@ const NodeSurface = (props: NodeToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="node-surface">
-        {TOOLKIT_LABELS.surface}
-      </FieldLabel>
-      <Select onValueChange={props.onSurfaceUpdate} value={props.surfaceValue}>
-        <SelectTrigger className="h-8 px-2 text-xs" id="node-surface">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>{surfaces}</SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id="node-surface"
+      label={TOOLKIT_LABELS.surface}
+      onValueChange={props.onSurfaceUpdate}
+      value={props.surfaceValue}
+    >
+      {surfaces}
+    </SelectField>
   );
 };
 
@@ -231,20 +203,16 @@ const EdgeType = (props: EdgeToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="edge-type">
-        {TOOLKIT_LABELS.type}
-      </FieldLabel>
-      <Select onValueChange={props.onTypeUpdate} value={props.typeValue}>
-        <SelectTrigger
-          className="h-8 gap-1 px-2 text-xs [&>span]:min-w-0 [&>svg]:shrink-0"
-          id="edge-type"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className="w-max whitespace-nowrap">{types}</SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id="edge-type"
+      label={TOOLKIT_LABELS.type}
+      onValueChange={props.onTypeUpdate}
+      value={props.typeValue}
+      triggerClassName="h-8 gap-1 px-2 text-xs [&>span]:min-w-0 [&>svg]:shrink-0"
+      contentClassName="w-max whitespace-nowrap"
+    >
+      {types}
+    </SelectField>
   );
 };
 
@@ -255,20 +223,16 @@ const EdgeMarker = (props: EdgeToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="edge-marker">
-        {TOOLKIT_LABELS.marker}
-      </FieldLabel>
-      <Select onValueChange={props.onMarkerUpdate} value={props.markerValue}>
-        <SelectTrigger
-          className="h-8 gap-1 px-2 text-xs [&>span]:min-w-0 [&>svg]:shrink-0"
-          id="edge-marker"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className="w-max whitespace-nowrap">{markers}</SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id="edge-marker"
+      label={TOOLKIT_LABELS.marker}
+      onValueChange={props.onMarkerUpdate}
+      value={props.markerValue}
+      triggerClassName="h-8 gap-1 px-2 text-xs [&>span]:min-w-0 [&>svg]:shrink-0"
+      contentClassName="w-max whitespace-nowrap"
+    >
+      {markers}
+    </SelectField>
   );
 };
 
@@ -279,37 +243,16 @@ const EdgeAnimation = (props: EdgeToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="edge-animation">
-        {TOOLKIT_LABELS.animation}
-      </FieldLabel>
-      <Select onValueChange={props.onAnimationUpdate} value={props.animationValue}>
-        <SelectTrigger
-          className="h-8 gap-1 px-2 text-xs [&>span]:min-w-0 [&>svg]:shrink-0"
-          id="edge-animation"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent className="w-max whitespace-nowrap">{animations}</SelectContent>
-      </Select>
-    </Field>
-  );
-};
-
-const EdgeColor = (props: EdgeToolProps) => {
-  return (
-    <Field className="col-span-3 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="edge-color">
-        {TOOLKIT_LABELS.color}
-      </FieldLabel>
-      <Input
-        className="h-8 cursor-pointer p-0.5"
-        id="edge-color"
-        onChange={props.onColorUpdate}
-        type="color"
-        value={props.colorValue}
-      />
-    </Field>
+    <SelectField
+      id="edge-animation"
+      label={TOOLKIT_LABELS.animation}
+      onValueChange={props.onAnimationUpdate}
+      value={props.animationValue}
+      triggerClassName="h-8 gap-1 px-2 text-xs [&>span]:min-w-0 [&>svg]:shrink-0"
+      contentClassName="w-max whitespace-nowrap"
+    >
+      {animations}
+    </SelectField>
   );
 };
 
@@ -347,17 +290,14 @@ const CanvasBackgroundField = (props: CanvasToolProps) => {
     </SelectItem>
   ));
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor="canvas-background">
-        {TOOLKIT_LABELS.background}
-      </FieldLabel>
-      <Select onValueChange={props.onBackgroundUpdate} value={props.settings.background}>
-        <SelectTrigger className="h-8 px-2 text-xs" id="canvas-background">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>{backgrounds}</SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id="canvas-background"
+      label={TOOLKIT_LABELS.background}
+      onValueChange={props.onBackgroundUpdate}
+      value={props.settings.background}
+    >
+      {backgrounds}
+    </SelectField>
   );
 };
 
@@ -419,7 +359,7 @@ const CanvasLock = (props: CanvasToolProps) => {
 const CanvasBackgroundSettings = (props: CanvasToolProps) => {
   const isAuroraBackground = props.settings.background === 'aurora';
   const isMeshBackground = props.settings.background === 'gradient-mesh';
-  const isShaderBackground = isAuroraBackground || isMeshBackground;
+  const hasBackgroundColors = isAuroraBackground || isMeshBackground;
   const showPattern = isPatternBackground(props.settings.background);
 
   return (
@@ -431,8 +371,8 @@ const CanvasBackgroundSettings = (props: CanvasToolProps) => {
           onUpdate={props.onGradientUpdate}
         />
       ) : null}
-      {isShaderBackground ? (
-        <ShaderTools
+      {hasBackgroundColors ? (
+        <BackgroundColors
           background={props.settings.background}
           onUpdate={props.onShaderUpdate}
           shader={props.shader}
@@ -464,30 +404,18 @@ const GradientColors = ({ gradient, idPrefix, updateGradient }: GradientFieldsPr
   const colorBId = `${idPrefix}-gradient-color-b`;
   return (
     <>
-      <Field className="col-span-3 min-w-0 gap-1">
-        <FieldLabel className="text-xs" htmlFor={colorAId}>
-          {TOOLKIT_LABELS.gradientColorA}
-        </FieldLabel>
-        <Input
-          className="h-8 cursor-pointer p-0.5"
-          id={colorAId}
-          type="color"
-          value={gradient.colorA}
-          onChange={(event) => updateGradient({ colorA: event.target.value })}
-        />
-      </Field>
-      <Field className="col-span-3 min-w-0 gap-1">
-        <FieldLabel className="text-xs" htmlFor={colorBId}>
-          {TOOLKIT_LABELS.gradientColorB}
-        </FieldLabel>
-        <Input
-          className="h-8 cursor-pointer p-0.5"
-          id={colorBId}
-          type="color"
-          value={gradient.colorB}
-          onChange={(event) => updateGradient({ colorB: event.target.value })}
-        />
-      </Field>
+      <ColorField
+        id={colorAId}
+        label={TOOLKIT_LABELS.gradientColorA}
+        value={gradient.colorA}
+        onChange={(event) => updateGradient({ colorA: event.target.value })}
+      />
+      <ColorField
+        id={colorBId}
+        label={TOOLKIT_LABELS.gradientColorB}
+        value={gradient.colorB}
+        onChange={(event) => updateGradient({ colorB: event.target.value })}
+      />
     </>
   );
 };
@@ -499,23 +427,18 @@ const GradientDirection = ({ gradient, idPrefix, updateGradient }: GradientField
     if (option) updateGradient({ direction: option.value });
   };
   return (
-    <Field className="col-span-6 min-w-0 gap-1">
-      <FieldLabel className="text-xs" htmlFor={directionId}>
-        {TOOLKIT_LABELS.gradientDirection}
-      </FieldLabel>
-      <Select onValueChange={handleDirectionUpdate} value={gradient.direction}>
-        <SelectTrigger className="h-8 px-2 text-xs" id={directionId}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {GRADIENT_DIRECTION_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </Field>
+    <SelectField
+      id={directionId}
+      label={TOOLKIT_LABELS.gradientDirection}
+      onValueChange={handleDirectionUpdate}
+      value={gradient.direction}
+    >
+      {GRADIENT_DIRECTION_OPTIONS.map((option) => (
+        <SelectItem key={option.value} value={option.value}>
+          {option.label}
+        </SelectItem>
+      ))}
+    </SelectField>
   );
 };
 
@@ -565,30 +488,18 @@ const PatternColors = ({ idPrefix, pattern, updatePattern }: PatternFieldsProps)
   const backgroundColorId = `${idPrefix}-pattern-background-color`;
   return (
     <>
-      <Field className="col-span-3 min-w-0 gap-1">
-        <FieldLabel className="text-xs" htmlFor={colorId}>
-          {TOOLKIT_LABELS.patternColor}
-        </FieldLabel>
-        <Input
-          className="h-8 cursor-pointer p-0.5"
-          id={colorId}
-          type="color"
-          value={pattern.color}
-          onChange={(event) => updatePattern({ color: event.target.value })}
-        />
-      </Field>
-      <Field className="col-span-3 min-w-0 gap-1">
-        <FieldLabel className="text-xs" htmlFor={backgroundColorId}>
-          {TOOLKIT_LABELS.patternBackgroundColor}
-        </FieldLabel>
-        <Input
-          className="h-8 cursor-pointer p-0.5"
-          id={backgroundColorId}
-          type="color"
-          value={pattern.backgroundColor}
-          onChange={(event) => updatePattern({ backgroundColor: event.target.value })}
-        />
-      </Field>
+      <ColorField
+        id={colorId}
+        label={TOOLKIT_LABELS.patternColor}
+        value={pattern.color}
+        onChange={(event) => updatePattern({ color: event.target.value })}
+      />
+      <ColorField
+        id={backgroundColorId}
+        label={TOOLKIT_LABELS.patternBackgroundColor}
+        value={pattern.backgroundColor}
+        onChange={(event) => updatePattern({ backgroundColor: event.target.value })}
+      />
     </>
   );
 };
@@ -618,14 +529,14 @@ const PatternDensity = ({ idPrefix, pattern, updatePattern }: PatternFieldsProps
   );
 };
 
-const ShaderTools = ({ background, onUpdate, shader }: ShaderToolsProps) => {
+const BackgroundColors = ({ background, onUpdate, shader }: ShaderToolsProps) => {
   const isAurora = background === 'aurora';
   const colors = isAurora ? shader.aurora : shader.gradientMesh;
   const handleColorAUpdate = createShaderColorHandler(shader, isAurora, 'colorA', onUpdate);
   const handleColorBUpdate = createShaderColorHandler(shader, isAurora, 'colorB', onUpdate);
   const handleColorCUpdate = createShaderColorHandler(shader, isAurora, 'colorC', onUpdate);
   const colorCField = isAurora ? (
-    <ShaderColorField
+    <ColorField
       id="canvas-shader-color-c"
       label={TOOLKIT_LABELS.shaderColorC}
       onChange={handleColorCUpdate}
@@ -635,13 +546,13 @@ const ShaderTools = ({ background, onUpdate, shader }: ShaderToolsProps) => {
 
   return (
     <>
-      <ShaderColorField
+      <ColorField
         id="canvas-shader-color-a"
         label={TOOLKIT_LABELS.shaderColorA}
         onChange={handleColorAUpdate}
         value={colors.colorA}
       />
-      <ShaderColorField
+      <ColorField
         id="canvas-shader-color-b"
         label={TOOLKIT_LABELS.shaderColorB}
         onChange={handleColorBUpdate}
@@ -652,7 +563,7 @@ const ShaderTools = ({ background, onUpdate, shader }: ShaderToolsProps) => {
   );
 };
 
-const ShaderColorField = ({ id, label, onChange, value }: ShaderColorFieldProps) => (
+const ColorField = ({ id, label, onChange, value }: ShaderColorFieldProps) => (
   <Field className="col-span-3 min-w-0 gap-1">
     <FieldLabel className="text-xs" htmlFor={id}>
       {label}
@@ -666,3 +577,20 @@ const ShaderColorField = ({ id, label, onChange, value }: ShaderColorFieldProps)
     />
   </Field>
 );
+
+const SelectField = (props: SelectFieldProps) => {
+  const triggerClassName = props.triggerClassName ?? 'h-8 px-2 text-xs';
+  return (
+    <Field className="col-span-6 min-w-0 gap-1">
+      <FieldLabel className="text-xs" htmlFor={props.id}>
+        {props.label}
+      </FieldLabel>
+      <Select onValueChange={props.onValueChange} value={props.value}>
+        <SelectTrigger className={triggerClassName} id={props.id}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className={props.contentClassName}>{props.children}</SelectContent>
+      </Select>
+    </Field>
+  );
+};
