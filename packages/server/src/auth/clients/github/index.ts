@@ -6,6 +6,7 @@ import {
   encodeSnapshot,
   formatSnapshotLink,
   getSnapshotFileName,
+  parseSnapshotLink,
   parseSnapshotFileName,
   selectSnapshotFile,
   type Snapshot,
@@ -20,6 +21,7 @@ type Gist = z.infer<typeof gistSchema>;
 type GistFile = z.infer<typeof file>;
 type GistRequest = { signal: AbortSignal; access?: GitHubAccess; reserveRead?: () => void };
 type GitHubRequest = GistRequest & { access: GitHubAccess };
+type SnapshotPageRequest = { page: number; limit: number; cached: string[] };
 
 export class GistError extends Error {
   constructor(
@@ -50,7 +52,6 @@ const gistSchema = z.object({
   owner: z.object({ id: z.number().int().positive() }),
   files: z.record(z.string(), file),
   truncated: z.boolean().optional(),
-  history: z.array(z.object({ version: revision })).optional(),
   fork_of: z.object({ id: hex }).nullable().optional(),
 });
 const discoverySlots = Semaphore.makeUnsafe(4);
@@ -74,7 +75,7 @@ export const readSnapshot = async (link: SnapshotLink, signal: AbortSignal) => {
 export const discoverSnapshots = async (
   access: GitHubAccess,
   signal: AbortSignal,
-  page: number,
+  page: number | SnapshotPageRequest,
   charge: () => void,
 ) => {
   const lookup = Effect.tryPromise({
@@ -98,13 +99,18 @@ export const prepareSave = async (
   const snapshot = await Effect.runPromise(decodeSnapshot(request.snapshot, schemaWindow));
   const gists = await paginate('/gists', listSchema, github);
   const reconciled = await reconcile(snapshot, gists, github);
-  if (reconciled?.existing) return { existing: reconciled.existing } as const;
+  if (reconciled?.existing) {
+    const createdGist = !request.target || reconciled.existing.gistId !== request.target.gistId;
+    if (createdGist) await ensureSnapshotLink(reconciled.existing, github);
+    return { existing: reconciled.existing } as const;
+  }
   if (reconciled) {
+    if (!request.target) throw unknownWrite();
     const { target, forkedFrom } = reconciled;
     return { snapshot, target, forkedFrom } as const;
   }
   if (request.reconcileOnly) throw unknownWrite();
-  if (!request.target) return { snapshot } as const;
+  if (!request.target) return { snapshot, forkedFrom: snapshot.forkedFrom } as const;
   const prior = await readRevision(request.target, github);
   const target = await getGist(prior.gist.id, github);
   assertFileList(target);
@@ -136,6 +142,8 @@ export const saveSnapshot = async (
     const saved = await verifyWrite(gist, fileName, text, github).catch(() => {
       throw unknownWrite();
     });
+    const createdGist = !target || Boolean(forkOf);
+    if (createdGist) await ensureSnapshotLink(saved, github);
     return { ...saved, forkedFrom };
   } catch (cause) {
     if (!forkOf) throw cause;
@@ -185,29 +193,67 @@ const loadRevision = (key: string) => {
   });
 };
 
-const listSnapshotPage = async (github: GitHubRequest, page: number) => {
-  const response = await gistFetch(`/gists?per_page=20&page=${page}`, github);
+const listSnapshotPage = async (github: GitHubRequest, request: number | SnapshotPageRequest) => {
+  const options = typeof request === 'number' ? { page: request, limit: 20, cached: [] } : request;
+  const response = await gistFetch(`/gists?per_page=20&page=${options.page}`, github);
+  const cached = new Set(options.cached.map((id) => id.toLowerCase()));
   const gists = listSchema.parse(await response.json()).filter(isApplicationGist);
-  const snapshots = await Effect.runPromise(
-    Effect.forEach(
-      gists,
-      (gist) => Effect.option(Effect.tryPromise(() => readLatest(gist, github))),
-      { concurrency: 2 },
-    ),
-    { signal: github.signal },
-  );
+  const pending = gists.filter((gist) => !cached.has(gist.id.toLowerCase()));
+  const result = await readCatalogPage(pending, github, options.limit);
   const hasNext = /;\s*rel="next"/.test(response.headers.get('Link') ?? '');
-  return { snapshots: snapshots.flatMap(Option.toArray), hasNext };
+  return Object.assign({}, result, { hasNext });
+};
+
+const readCatalogPage = async (gists: Gist[], github: GitHubRequest, limit: number) => {
+  if (gists.length <= limit) {
+    const results = await Effect.runPromise(
+      Effect.forEach(gists, (gist) => readCatalogSnapshot(gist, github), { concurrency: 2 }),
+      { signal: github.signal },
+    );
+    const snapshots = results.flatMap((result) => (result.snapshot ? [result.snapshot] : []));
+    const incomplete = results.some((result) => result.retry);
+    return { snapshots, incomplete };
+  }
+  let snapshots: Awaited<ReturnType<typeof readLatest>>[] = [];
+  let incomplete = false;
+  for (const gist of gists) {
+    github.signal.throwIfAborted();
+    if (snapshots.length >= limit) break;
+    const result = await Effect.runPromise(readCatalogSnapshot(gist, github), {
+      signal: github.signal,
+    });
+    if (result.snapshot) snapshots = snapshots.concat(result.snapshot);
+    if (result.retry) incomplete = true;
+  }
+  return { snapshots, incomplete };
+};
+
+const readCatalogSnapshot = (gist: Gist, github: GitHubRequest) =>
+  Effect.tryPromise({ try: () => readLatest(gist, github), catch: (cause) => cause }).pipe(
+    Effect.match({
+      onSuccess: (snapshot) => ({ snapshot, retry: false }),
+      onFailure: (cause) => {
+        const retry = isRetryableCatalogError(cause);
+        return { snapshot: null, retry };
+      },
+    }),
+  );
+
+const isRetryableCatalogError = (cause: unknown) => {
+  if (cause instanceof GistError) {
+    const retry = cause.status === 429 || cause.status >= 500;
+    return retry;
+  }
+  return cause instanceof TypeError;
 };
 
 const readLatest = async (listItem: Gist, github: GitHubRequest) => {
   const gist = await getGist(listItem.id, github);
-  const head = gist.history?.[0]?.version;
-  if (!head) throw new GistError('GitHub did not return the Gist revision.', 502);
+  const head = await getLatestRevision(gist.id, github);
   const link = { gistId: gist.id, revision: head };
-  const { snapshot } = await readRevision(link, github);
-  const url = formatSnapshotLink(link);
-  return { ...link, url, title: snapshot.records.workspace.name };
+  const found = await readRevision(link, github);
+  const saved = await getPublishedSnapshot(link, found, github);
+  return { ...saved, title: found.snapshot.records.workspace.name, snapshot: found.snapshot };
 };
 
 const reconcile = async (snapshot: Snapshot, gists: readonly Gist[], github: GitHubRequest) => {
@@ -236,8 +282,9 @@ const reconcileHistory = async (
     const found = await matchRevision(link, snapshot.saveId, github);
     if (!found) continue;
     await assertMatchingSnapshot(snapshot, found);
+    const saved = await getPublishedSnapshot(link, found, github);
     const existing = {
-      ...toSaved(link, found.entry.fileName),
+      ...saved,
       forkedFrom: found.snapshot.forkedFrom,
     };
     return { existing };
@@ -299,17 +346,6 @@ const getGistRevision = async (link: SnapshotLink, github: GitHubRequest) => {
   return gistSchema.parse(await response.json());
 };
 
-async function* listHistory(id: string, github: GitHubRequest) {
-  const schema = z.array(z.object({ version: revision }));
-  for (let page = 1; ; page += 1) {
-    const response = await gistFetch(`/gists/${id}/commits?per_page=100&page=${page}`, github);
-    const history = schema.parse(await response.json());
-    yield* history.map(({ version }) => version);
-    const links = response.headers.get('Link') ?? '';
-    if (!/;\s*rel="next"/.test(links)) return;
-  }
-}
-
 const paginate = async <Value>(
   endpoint: string,
   schema: z.ZodType<Value[]>,
@@ -348,6 +384,73 @@ const forkGist = async (id: string, github: GitHubRequest) => {
   if (String(fork.owner.id) !== github.access.githubId)
     throw new GistError('GitHub returned a foreign fork.', 403);
   return fork;
+};
+
+const getPublishedSnapshot = async (
+  link: SnapshotLink,
+  found: { gist: Gist; text: string; entry: { fileName: string } },
+  github: GitHubRequest,
+) => {
+  const published = await getPublishedLink(found.gist, github);
+  const fallback = toSaved(link, found.entry.fileName);
+  if (!published) return fallback;
+  const original = await readPublishedRevision(published, github);
+  if (!original) return fallback;
+  const sameFile = original.entry.fileName === found.entry.fileName;
+  const matches = sameFile && original.text === found.text;
+  return matches ? toSaved(published, original.entry.fileName) : fallback;
+};
+
+const readPublishedRevision = async (link: SnapshotLink, github: GitHubRequest) => {
+  try {
+    return await readRevision(link, github);
+  } catch (cause) {
+    github.signal.throwIfAborted();
+    if (!(cause instanceof GistError)) throw cause;
+    const unusable = [404, 409, 413, 422].includes(cause.status);
+    if (!unusable) throw cause;
+    return null;
+  }
+};
+
+const ensureSnapshotLink = async (saved: SavedSnapshot, github: GitHubRequest) => {
+  try {
+    const gist = await getGist(saved.gistId, github);
+    assertShareDestination(gist, github);
+    const published = await getPublishedLink(gist, github);
+    if (published?.revision === saved.revision) return;
+    await writeSnapshotLink(gist, saved.url, github);
+  } catch {
+    throw unknownWrite();
+  }
+};
+
+const writeSnapshotLink = async (gist: Gist, url: string, github: GitHubRequest) => {
+  const content = `# m2rd\n\n[Open diagram](${url})\n`;
+  const files = { 'README.md': { content } };
+  const body = JSON.stringify({ files });
+  const response = await gistFetch(`/gists/${gist.id}`, github, { method: 'PATCH', body });
+  const updated = gistSchema.parse(await response.json());
+  assertShareDestination(updated, github);
+  const published = await getPublishedLink(updated, github);
+  const confirmed = published && formatSnapshotLink(published) === url;
+  if (!confirmed) throw unknownWrite();
+};
+
+const getPublishedLink = async (gist: Gist, github: GitHubRequest) => {
+  const readme = gist.files['README.md'];
+  if (!readme) return null;
+  const text = await readFile(readme, gist.id, 'README.md', github);
+  const match = /\[Open diagram\]\(([^)]+)\)/.exec(text);
+  const link = match ? parseSnapshotLink(match[1]) : null;
+  if (link?.gistId !== gist.id.toLowerCase()) return null;
+  return link;
+};
+
+const assertShareDestination = (gist: Gist, github: GitHubRequest) => {
+  const owned = String(gist.owner.id) === github.access.githubId;
+  const unavailable = gist.public || !owned;
+  if (unavailable) throw new GistError('The share destination is not private and owned.', 409);
 };
 
 const getGist = async (id: string, github: GistRequest) => {
@@ -393,8 +496,7 @@ const writeGist = async (
 
 const verifyWrite = async (gist: Gist, fileName: string, text: string, github: GitHubRequest) => {
   if (gist.public) throw new GistError('GitHub returned a public save destination.', 409);
-  const version = gist.history?.[0]?.version;
-  if (!version) throw new GistError('GitHub did not confirm the save revision.', 409);
+  const version = await getLatestRevision(gist.id, github);
   const link = { gistId: gist.id, revision: version };
   const saved = await readRevision(link, github);
   const fileMatches = saved.text === text && saved.entry.fileName === fileName;
@@ -404,13 +506,33 @@ const verifyWrite = async (gist: Gist, fileName: string, text: string, github: G
   return toSaved(link, fileName);
 };
 
+const getLatestRevision = async (id: string, github: GitHubRequest) => {
+  for await (const version of listHistory(id, github)) return version;
+  throw new GistError('GitHub did not return the Gist revision.', 502);
+};
+
+async function* listHistory(id: string, github: GitHubRequest) {
+  const schema = z.array(z.object({ version: revision }));
+  for (let page = 1; ; page += 1) {
+    const response = await gistFetch(`/gists/${id}/commits?per_page=100&page=${page}`, github);
+    const history = schema.parse(await response.json());
+    yield* history.map(({ version }) => version);
+    const links = response.headers.get('Link') ?? '';
+    if (!/;\s*rel="next"/.test(links)) return;
+  }
+}
+
 const readRevision = async (link: SnapshotLink, github: GistRequest) => {
   const path = `/gists/${hex.parse(link.gistId)}/${revision.parse(link.revision)}`;
   const response = await gistFetch(path, github);
   const gist = gistSchema.parse(await response.json());
   assertFileList(gist);
   const fileNames = Object.keys(gist.files);
-  const entry = selectSnapshotFile(fileNames);
+  const selection = Effect.try({
+    try: () => selectSnapshotFile(fileNames),
+    catch: () => new GistError('The revision has no unique snapshot file.', 422),
+  });
+  const entry = Effect.runSync(selection);
   return readSnapshotFile(gist, entry, github);
 };
 
@@ -422,7 +544,10 @@ const readSnapshotFile = async (
   if (!Object.hasOwn(gist.files, entry.fileName))
     throw new GistError('The previous snapshot file is unavailable.', 409);
   const text = await readFile(gist.files[entry.fileName], gist.id, entry.fileName, github);
-  const snapshot = await Effect.runPromise(decodeSnapshot(text, schemaWindow));
+  const decoded = decodeSnapshot(text, schemaWindow).pipe(
+    Effect.mapError((cause) => new GistError(cause.message, 422)),
+  );
+  const snapshot = await Effect.runPromise(decoded);
   const matched = snapshot.saveId === entry.saveId && snapshot.ordinal === entry.ordinal;
   if (!matched) throw new GistError('The Gist file and snapshot identifiers differ.', 422);
   return { gist, entry, snapshot, text };
@@ -449,7 +574,8 @@ const readFile = async (
   if (invalid) throw new GistError('GitHub returned an invalid snapshot URL.', 502);
   reserveRead?.();
   const response = await fetch(url, { redirect: 'error', signal });
-  if (!response.ok) throw new GistError('The frozen snapshot could not be downloaded.', 404);
+  if (!response.ok)
+    throw new GistError('The frozen snapshot could not be downloaded.', response.status);
   return readBoundedText(response);
 };
 

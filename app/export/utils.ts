@@ -2,6 +2,7 @@ import { applyPalette, GIFEncoder, quantize } from 'gifenc';
 import { toCanvas, toPng, toSvg } from 'html-to-image';
 import {
   GRAPH_EXPORT_SELECTOR,
+  GRAPH_EXPORT_STYLE_PROPERTIES,
   GIF_FILE_EXTENSION,
   GIF_FRAME_COUNT,
   GIF_FRAME_DELAY_MS,
@@ -22,6 +23,7 @@ const duplicateDashPattern = /-+/g;
 const exportOptions = {
   cacheBust: true,
   filter: shouldExportNode,
+  includeStyleProperties: GRAPH_EXPORT_STYLE_PROPERTIES,
 };
 
 const svgDataUrlPrefix = 'data:image/svg+xml;charset=utf-8,';

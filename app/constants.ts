@@ -155,8 +155,8 @@ export const APP_INITIAL_CONTEXT: AppContext = {
   remoteDraft: null,
   remoteAccount: null,
   remoteError: null,
-  accountSnapshots: [],
-  nextSnapshotPage: null,
+  catalogError: null,
+  nextSnapshotPage: 1,
   workspaces: [],
   versions: [],
   workspace: {

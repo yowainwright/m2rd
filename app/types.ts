@@ -30,14 +30,21 @@ export type RemoteDraft = {
   reconcileOnly?: boolean;
 };
 export type SharedSnapshot = RemoteSnapshot & { forkedFrom?: SnapshotProvenance; svg?: string };
+export type RemoteAccount = { id: string; image: string | null };
+export type WorkspaceSummary = GraphWorkspace & { shared?: SnapshotLink };
+export type RemoteSaveResult = { shared: SharedSnapshot; workspace: WorkspaceSummary };
 export type AccountSnapshot = Pick<RemoteSnapshot, 'gistId' | 'revision' | 'url'> & {
   title: string;
+  fileName: string;
+  snapshot: unknown;
 };
 export type AccountSnapshotPage = {
   accountId: string | null;
   snapshots: AccountSnapshot[];
   page: number;
   nextPage: number | null;
+  workspaces: WorkspaceSummary[];
+  error: string | null;
 };
 export type AppContext = {
   isDesktop: boolean | null;
@@ -61,14 +68,14 @@ export type AppContext = {
   exportRequest: ExportRequest;
   remote: SharedSnapshot | null;
   remoteDraft: RemoteDraft | null;
-  remoteAccount: string | null;
+  remoteAccount: RemoteAccount | null;
   remoteError: string | null;
-  accountSnapshots: AccountSnapshot[];
+  catalogError: string | null;
   nextSnapshotPage: number | null;
   input: GraphInput;
   translation: GraphTranslation;
   workspace: GraphWorkspace;
-  workspaces: GraphWorkspace[];
+  workspaces: WorkspaceSummary[];
   versions: GraphVersion[];
 };
 
@@ -81,9 +88,11 @@ export type AppEvent =
   | { type: 'remote.discard' }
   | { type: 'remote.discard.confirm' }
   | { type: 'remote.discard.cancel' }
+  | { type: 'remote.dismiss' }
   | { type: 'remote.signOut' }
   | { type: 'remote.copy' }
   | { type: 'remote.list' }
+  | { type: 'catalog.pause' }
   | { type: 'layout.update'; isDesktop: boolean }
   | { type: 'layout.panel.update'; panel: 'mermaid' | 'react-flow'; collapsed: boolean }
   | { type: 'sidebar.update'; open: boolean }
@@ -113,7 +122,7 @@ export type LoadedWorkspace = {
   pending?: RemoteDraft;
   resumePending?: boolean;
   sharedError?: string;
-  workspaces: GraphWorkspace[];
+  workspaces: WorkspaceSummary[];
 };
 export type ReactFlowErrorHandler = (code: string, message: string) => void;
 export type ReactFlowErrorGateProps = {

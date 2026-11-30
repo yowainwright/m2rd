@@ -21,7 +21,7 @@ const TITLE = appSetup.createStateConfig({
           { guard: 'isTitleEmpty', actions: 'reportEmptyTitle' },
           { guard: 'isTitleUnchanged', target: 'idle' },
           { guard: 'isSavedWorkspace', target: 'saving' },
-          { target: 'idle', actions: 'acceptDraftTitle' },
+          { target: 'idle', actions: ['leaveSnapshot', 'acceptDraftTitle'] },
         ],
       },
     },
@@ -40,6 +40,7 @@ const TITLE = appSetup.createStateConfig({
         onDone: {
           target: 'idle',
           actions: [
+            'leaveSnapshot',
             { type: 'acceptRenamedWorkspace', params: getActorOutput },
             'resumeAfterRename',
           ],
@@ -79,21 +80,29 @@ const EXPORTING = appSetup.createStateConfig({
 const ACTIVE_DOCUMENT = appSetup.createStateConfig({
   initial: 'ready',
   on: {
-    'nodes.update': { actions: 'updateNodes' },
-    'edges.update': { actions: 'updateEdges' },
-    'nodes.style': { actions: 'updateStyles' },
-    'edges.style': { actions: 'updateStyles' },
-    'canvas.update': { actions: 'updateCanvas' },
+    'nodes.update': { actions: ['leaveSnapshot', 'updateNodes'] },
+    'edges.update': { actions: ['leaveSnapshot', 'updateEdges'] },
+    'nodes.style': { actions: ['leaveSnapshot', 'updateStyles'] },
+    'edges.style': { actions: ['leaveSnapshot', 'updateStyles'] },
+    'canvas.update': { actions: ['leaveSnapshot', 'updateCanvas'] },
     'viewport.update': { actions: 'updateViewport' },
     'viewport.back': { guard: 'canGoBackViewport', actions: 'goBackViewport' },
     'viewport.forward': { guard: 'canGoForwardViewport', actions: 'goForwardViewport' },
     'input.update': {
       target: '.rendering',
       reenter: true,
-      actions: ['logInputUpdate', 'updateInput'],
+      actions: ['leaveSnapshot', 'logInputUpdate', 'updateInput'],
     },
-    'layout.reset': { target: '.rendering', reenter: true, actions: 'requestLayoutReset' },
-    'workspace.create': { guard: 'canNavigate', target: '.rendering', actions: 'resetWorkspace' },
+    'layout.reset': {
+      target: '.rendering',
+      reenter: true,
+      actions: ['leaveSnapshot', 'requestLayoutReset'],
+    },
+    'workspace.create': {
+      guard: 'canNavigate',
+      target: '.rendering',
+      actions: ['leaveSnapshot', 'resetWorkspace'],
+    },
     'workspace.load': {
       guard: 'canNavigate',
       target: '#workspace-loading',
@@ -125,7 +134,7 @@ const ACTIVE_DOCUMENT = appSetup.createStateConfig({
       tags: ['saving', 'storageBusy'],
       entry: 'clearOperationError',
       on: {
-        'input.update': { actions: ['logInputUpdate', 'updateInput'] },
+        'input.update': { actions: ['leaveSnapshot', 'logInputUpdate', 'updateInput'] },
         'workspace.create': {},
         'workspace.load': {},
         'workspace.delete': {},
@@ -227,11 +236,11 @@ const DOCUMENT = appSetup.createStateConfig({
           {
             guard: { type: 'loadedWorkspaceNeedsRender', params: getActorOutput },
             target: 'active.rendering',
-            actions: { type: 'restoreWorkspace', params: getActorOutput },
+            actions: ['leaveSnapshot', { type: 'restoreWorkspace', params: getActorOutput }],
           },
           {
             target: 'active.ready',
-            actions: { type: 'restoreWorkspace', params: getActorOutput },
+            actions: ['leaveSnapshot', { type: 'restoreWorkspace', params: getActorOutput }],
           },
         ],
         onError: {
@@ -247,7 +256,10 @@ const DOCUMENT = appSetup.createStateConfig({
       invoke: {
         src: 'delete',
         input: getActorInput,
-        onDone: { target: 'active.rendering', actions: 'acceptDeletedWorkspace' },
+        onDone: {
+          target: 'active.rendering',
+          actions: ['leaveSnapshot', 'acceptDeletedWorkspace'],
+        },
         onError: {
           target: 'active.recover',
           actions: { type: 'reportOperationError', params: getActorError },
@@ -259,8 +271,10 @@ const DOCUMENT = appSetup.createStateConfig({
 
 const REMOTE = appSetup.createStateConfig({
   initial: 'idle',
+  on: { 'remote.dismiss': { actions: 'clearRemoteError' } },
   states: {
     checking: {
+      entry: 'pauseCatalog',
       invoke: {
         src: 'account',
         onDone: {
@@ -269,36 +283,51 @@ const REMOTE = appSetup.createStateConfig({
         },
         onError: 'idle',
       },
-      on: { 'remote.resume': { guard: 'canRetryRemoteSave', target: 'saving' } },
+      on: { 'remote.resume': { guard: 'canRetryRemoteSave', target: 'awaitingCatalog' } },
     },
     idle: {
+      initial: 'ready',
+      states: {
+        ready: {},
+        copyPending: {
+          tags: ['remoteCopyPending'],
+          on: {
+            'workspace.create': 'ready',
+            'workspace.load': 'ready',
+            'workspace.delete': 'ready',
+          },
+        },
+      },
       on: {
         'remote.account': 'checking',
         'remote.save': [
-          { guard: 'canRetryRemoteSave', target: 'saving' },
+          { guard: 'canRetryRemoteSave', target: 'awaitingCatalog' },
           { guard: 'canRemoteSave', target: 'capturing' },
         ],
-        'remote.resume': { guard: 'canRetryRemoteSave', target: 'saving' },
+        'remote.resume': { guard: 'canRetryRemoteSave', target: 'awaitingCatalog' },
         'remote.discard': { guard: 'canRetryRemoteSave', target: 'confirmingDiscard' },
         'remote.copy': { guard: 'hasRemoteLink', target: 'copying' },
         'remote.signOut': 'signingOut',
-        'remote.list': 'listing',
       },
     },
     capturing: {
       tags: ['remoteSaving'],
+      entry: 'notifyRemoteSaving',
       invoke: {
         src: 'captureRemote',
         input: getActorInput,
         onDone: [
           {
             guard: { type: 'capturedCurrentDraft', params: getActorOutput },
-            target: 'saving',
+            target: 'awaitingCatalog',
             actions: { type: 'acceptRemoteDraft', params: getActorOutput },
           },
-          { target: 'idle', actions: 'reportCaptureChanged' },
+          { target: 'idle', actions: ['dismissRemoteToast', 'reportCaptureChanged'] },
         ],
-        onError: { target: 'idle', actions: { type: 'reportRemoteError', params: getActorError } },
+        onError: {
+          target: 'idle',
+          actions: ['dismissRemoteToast', { type: 'reportRemoteError', params: getActorError }],
+        },
       },
     },
     confirmingDiscard: {
@@ -316,9 +345,14 @@ const REMOTE = appSetup.createStateConfig({
         onError: { target: 'idle', actions: { type: 'reportRemoteError', params: getActorError } },
       },
     },
+    awaitingCatalog: {
+      tags: ['remoteSaving'],
+      entry: 'notifyRemoteSaving',
+      always: { guard: 'isCatalogSettled', target: 'saving' },
+    },
     saving: {
       tags: ['remoteSaving'],
-      entry: 'clearRemoteError',
+      entry: ['clearRemoteError', 'notifyRemoteSaving'],
       invoke: {
         src: 'saveRemote',
         input: getActorInput,
@@ -326,41 +360,117 @@ const REMOTE = appSetup.createStateConfig({
           {
             guard: { type: 'remoteSaveNeedsSignIn', params: getActorOutput },
             target: 'idle',
-            actions: 'requestRemoteSignIn',
+            actions: [
+              'dismissRemoteToast',
+              'clearRemoteAccount',
+              'pauseCatalog',
+              'requestRemoteSignIn',
+            ],
           },
           {
-            target: 'checking',
+            target: 'copying',
             actions: { type: 'acceptRemoteSave', params: getActorOutput },
           },
         ],
-        onError: { target: 'idle', actions: { type: 'reportRemoteError', params: getActorError } },
+        onError: {
+          target: 'idle',
+          actions: ['dismissRemoteToast', { type: 'reportRemoteError', params: getActorError }],
+        },
       },
     },
     copying: {
+      tags: ['remoteSaving'],
+      entry: ['clearRemoteError', 'notifyRemoteSaving'],
       invoke: {
         src: 'copyRemote',
         input: getActorInput,
-        onDone: 'copied',
-        onError: { target: 'idle', actions: { type: 'reportRemoteError', params: getActorError } },
+        onDone: [
+          {
+            guard: { type: 'remoteSaveNeedsSignIn', params: getActorOutput },
+            target: 'idle',
+            actions: [
+              'dismissRemoteToast',
+              'clearRemoteAccount',
+              'pauseCatalog',
+              'requestRemoteSignIn',
+            ],
+          },
+          { target: 'copied' },
+        ],
+        onError: {
+          target: 'copyFailed',
+          actions: ['dismissRemoteToast', { type: 'reportRemoteError', params: getActorError }],
+        },
       },
     },
-    copied: { tags: ['remoteCopied'], after: { savedFeedback: 'idle' } },
+    copyFailed: {
+      on: {
+        'remote.copy': { guard: 'hasRemoteLink', target: 'copying' },
+        'remote.dismiss': { target: 'idle.copyPending', actions: 'clearRemoteError' },
+      },
+    },
+    copied: {
+      tags: ['remoteCopied'],
+      entry: 'notifyRemoteCopied',
+      after: { savedFeedback: 'checking' },
+    },
     signingOut: {
+      entry: 'pauseCatalog',
       invoke: {
         src: 'signOut',
         onDone: { target: 'idle', actions: 'clearRemoteAccount' },
         onError: { target: 'idle', actions: { type: 'reportRemoteError', params: getActorError } },
       },
     },
-    listing: {
+  },
+});
+
+const CATALOG = appSetup.createStateConfig({
+  initial: 'idle',
+  on: { 'catalog.pause': { target: '.checking' } },
+  states: {
+    checking: {
+      entry: 'clearCatalogError',
+      invoke: {
+        src: 'refreshCatalog',
+        onDone: {
+          target: 'waiting',
+          actions: { type: 'acceptCachedWorkspaces', params: getActorOutput },
+        },
+        onError: {
+          target: 'waiting',
+          actions: { type: 'reportCatalogError', params: getActorError },
+        },
+      },
+    },
+    waiting: {
+      always: { guard: 'catalogAccountSettled', target: 'idle' },
+    },
+    idle: {
+      always: { guard: 'canLoadInitialSnapshots', target: 'loading' },
+      on: { 'remote.list': { guard: 'canListSnapshots', target: 'loading' } },
+    },
+    failed: {
+      on: { 'remote.list': { guard: 'canListSnapshots', target: 'loading' } },
+    },
+    loading: {
+      tags: ['listingSnapshots'],
+      entry: 'clearCatalogError',
       invoke: {
         src: 'listRemote',
         input: getActorInput,
-        onDone: {
-          target: 'idle',
-          actions: { type: 'acceptAccountSnapshots', params: getActorOutput },
+        onDone: [
+          {
+            guard: { type: 'catalogPageFailed', params: getActorOutput },
+            target: 'failed',
+            actions: { type: 'acceptCatalogPage', params: getActorOutput },
+          },
+          { target: 'idle', actions: { type: 'acceptCatalogPage', params: getActorOutput } },
+        ],
+        onError: {
+          target: 'failed',
+          actions: { type: 'reportCatalogError', params: getActorError },
         },
-        onError: { target: 'idle', actions: { type: 'reportRemoteError', params: getActorError } },
       },
     },
   },
@@ -379,5 +489,11 @@ export const APP_MACHINE_CONFIG = {
     'error.dismiss': { actions: 'clearErrors' },
     'error.view': { actions: 'showError' },
   },
-  states: { document: DOCUMENT, title: TITLE, exporting: EXPORTING, remote: REMOTE },
+  states: {
+    document: DOCUMENT,
+    title: TITLE,
+    exporting: EXPORTING,
+    remote: REMOTE,
+    catalog: CATALOG,
+  },
 } satisfies Parameters<typeof appSetup.createMachine>[0];

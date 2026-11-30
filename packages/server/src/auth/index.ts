@@ -53,7 +53,7 @@ export function createAuth(options: ServerAuthOptions) {
       }),
       mcp({
         resource,
-        loginPage: options.frontendOrigin + '/m2rd/sign-in/',
+        loginPage: options.frontendOrigin + '/m2rd/',
         consentPage: options.frontendOrigin + '/m2rd/consent/',
         scopes: [toolScope, 'offline_access'],
         accessTokenExpiresIn: accessLifetime,

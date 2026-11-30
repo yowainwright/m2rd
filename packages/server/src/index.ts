@@ -40,6 +40,10 @@ const authPath = '/api/auth';
 const snapshotsPath = '/api/snapshots';
 const frozenPath = /^\/api\/snapshots\/([a-f0-9]+)\/([a-f0-9]{40})$/i;
 const pageNumber = z.coerce.number().int().min(1).max(2_147_483_647);
+const importOptions = z.object({
+  limit: z.coerce.number().int().min(1).max(20),
+  cached: z.array(z.string().regex(/^[a-f0-9]+$/i)).max(100),
+});
 const saveSchema = z.strictObject({
   snapshot: z.string(),
   reconcileOnly: z.boolean().optional(),
@@ -61,6 +65,7 @@ const protocols = [
   'DPoP-Nonce',
   'Link',
   'M2rd-Account-Id',
+  'M2rd-Snapshot-Error',
 ];
 const envSchema = z.object({
   M2RD_API_ORIGIN: z.url().default('https://m2rd-api.jeffry.in'),
@@ -191,26 +196,39 @@ const listAccountSnapshots = async (
   const owner = query.get('account');
   const switched = owner !== null && owner !== account.id;
   const page = switched ? 1 : requested.data;
+  const importing = query.has('import');
+  const selection = importOptions.safeParse({
+    limit: query.get('import') ?? 20,
+    cached: query.getAll('cached'),
+  });
+  if (!selection.success) return new Response(null, { status: 400 });
+  const scan = Object.assign({ page }, selection.data);
   const result = await Effect.runPromise(
     admit(account.id, (charge) =>
       Effect.tryPromise({
         try: async () => {
           const access = await getGitHubAccess(auth, account);
-          return discoverSnapshots(access, request.signal, page, charge);
+          return discoverSnapshots(access, request.signal, scan, charge);
         },
         catch: (cause) => (cause instanceof Error ? cause : new Error('Snapshot listing failed.')),
       }),
     ),
   );
-  const headers = new Headers({
-    'M2rd-Account-Id': account.id,
-    'Cache-Control': 'private, no-store',
-  });
-  if (result.hasNext) {
-    const next = new URLSearchParams({ page: String(page + 1), account: account.id });
-    headers.set('Link', `<${snapshotsPath}?${next}>; rel="next"`);
-  }
-  return Response.json(result.snapshots, { headers });
+  const headers = snapshotPageHeaders(account.id, result.hasNext ? page + 1 : null);
+  if (result.incomplete)
+    headers.set('M2rd-Snapshot-Error', 'Some saved graphs could not be loaded. Retry this page.');
+  const snapshots = importing
+    ? result.snapshots
+    : result.snapshots.map(({ snapshot: _snapshot, ...summary }) => summary);
+  return Response.json(snapshots, { headers });
+};
+
+const snapshotPageHeaders = (account: string, nextPage: number | null) => {
+  const headers = new Headers({ 'M2rd-Account-Id': account, 'Cache-Control': 'private, no-store' });
+  if (nextPage === null) return headers;
+  const next = new URLSearchParams({ page: String(nextPage), account });
+  headers.set('Link', `<${snapshotsPath}?${next}>; rel="next"`);
+  return headers;
 };
 
 const dispatchAccountSnapshot = async (

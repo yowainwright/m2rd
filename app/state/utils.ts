@@ -1,17 +1,38 @@
-import { and, assign, assertEvent, enqueueActions, fromPromise, not, setup, stateIn } from 'xstate';
+import {
+  and,
+  assign,
+  assertEvent,
+  enqueueActions,
+  fromPromise,
+  not,
+  raise,
+  setup,
+  stateIn,
+} from 'xstate';
+import { Effect } from 'effect';
+import { toast } from 'sonner';
 import type { Viewport } from 'reactflow';
 import { APP_INITIAL_CONTEXT, SAVE_FEEDBACK_MS } from '@/app/constants';
-import { EMPTY_GRAPH_NAME_ERROR, LEGACY_UNTITLED_GRAPH_NAME } from '@/app/graph/constants';
+import {
+  EMPTY_GRAPH_NAME_ERROR,
+  LEGACY_UNTITLED_GRAPH_NAME,
+  GRAPH_WORKSPACE_LIMIT,
+} from '@/app/graph/constants';
 import type {
   AccountSnapshotPage,
   AppContext as AppMachineContext,
   AppEvent,
   LoadedWorkspace,
+  RemoteAccount,
   SharedSnapshot,
+  RemoteSaveResult,
+  WorkspaceSummary,
 } from '@/app/types';
 import type { GraphRecords, GraphRenderResult, GraphWorkspace } from '@/app/graph';
 import type { SavedWorkspace } from './types';
 import { runOperation } from '@/app/lib/effect';
+import { listWorkspaceSummaries } from '@/app/graph/repository';
+import { parseSnapshotLink } from '@/app/graph/snapshot';
 import {
   authClient,
   openWorkspaceSignIn,
@@ -32,6 +53,7 @@ import {
   logAppEvent,
   renderWorkspace,
   renameWorkspace,
+  rememberWorkspace,
   resetWorkspace,
   restoreWorkspace,
   saveWorkspace,
@@ -80,17 +102,29 @@ const actorSetup = setup({
         runOperation(discardRemoteDraft(input.remoteDraft), signal),
     ),
     account: fromPromise(readRemoteAccount),
+    refreshCatalog: fromPromise(listWorkspaceSummaries),
     signOut: fromPromise(async () => {
       const result = await authClient.signOut();
       if (result.error) throw new Error('Sign-out could not be completed.');
     }),
-    copyRemote: fromPromise(({ input }: { input: AppMachineContext }) => {
-      if (!input.remote) return Promise.resolve();
+    copyRemote: fromPromise<SharedSnapshot | null, AppMachineContext>(({ input }) => {
+      if (!input.remote) return Promise.resolve(null);
       return copyRemoteLink(input.remote);
     }),
     listRemote: fromPromise(
       ({ input, signal }: { input: AppMachineContext; signal: AbortSignal }) =>
-        listRemoteSnapshots(input.nextSnapshotPage ?? 1, input.remoteAccount, signal),
+        runOperation(
+          Effect.tryPromise({
+            try: () =>
+              listRemoteSnapshots(
+                input.nextSnapshotPage ?? 1,
+                input.remoteAccount?.id ?? null,
+                signal,
+              ),
+            catch: (cause) => new Error(toErrorMessage(cause), { cause }),
+          }),
+          signal,
+        ),
     ),
     initialize: fromPromise<LoadedWorkspace>(({ signal }) =>
       runOperation(loadInitialWorkspace(), signal),
@@ -124,6 +158,29 @@ const actorSetup = setup({
     isNotExporting: not(stateIn({ exporting: 'running' })),
     isNotRenaming: not(stateIn({ title: 'saving' })),
   },
+  actions: {
+    pauseCatalog: raise({ type: 'catalog.pause' }),
+    resumeRemoteDraft: ({ self }, output: LoadedWorkspace) => {
+      if (output.resumePending) self.send({ type: 'remote.resume' });
+    },
+    leaveSnapshot: ({ context, event }) => {
+      if (typeof window === 'undefined') return;
+      const snapshot = parseSnapshotLink(window.location.pathname);
+      if (!snapshot) return;
+      const edited = isSnapshotEdit(context, event);
+      if (!edited) return;
+      window.history.replaceState(null, '', '/m2rd/');
+    },
+    notifyRemoteCopied: () => {
+      toast.success('Link copied', { id: 'remote-copy' });
+    },
+    notifyRemoteSaving: () => {
+      toast.loading('link generating', { id: 'remote-copy' });
+    },
+    dismissRemoteToast: () => {
+      toast.dismiss('remote-copy');
+    },
+  },
 });
 
 const layoutSetup = actorSetup.extend({
@@ -153,6 +210,7 @@ const layoutSetup = actorSetup.extend({
       errorDialogDismissed: true,
       operationError: null,
       exportError: null,
+      remoteError: null,
     }),
     showError: assign({ errorDialogDismissed: false }),
   },
@@ -161,6 +219,29 @@ const layoutSetup = actorSetup.extend({
 const documentSetup = layoutSetup.extend({
   delays: { savedFeedback: SAVE_FEEDBACK_MS },
   guards: {
+    hasRemoteAccount: ({ context }) => context.remoteAccount !== null,
+    belowWorkspaceLimit: ({ context }) => context.workspaces.length < GRAPH_WORKSPACE_LIMIT,
+    hasNextSnapshotPage: ({ context }) => context.nextSnapshotPage !== null,
+    isInitialSnapshotPage: ({ context }) => context.nextSnapshotPage === 1,
+    isLocalRoute: () => {
+      if (typeof window === 'undefined') return true;
+      return parseSnapshotLink(window.location.pathname) === null;
+    },
+    canListSnapshots: and([
+      'hasRemoteAccount',
+      'belowWorkspaceLimit',
+      'hasNextSnapshotPage',
+      stateIn({ document: 'active' }),
+      not(stateIn({ remote: 'awaitingCatalog' })),
+      not(stateIn({ remote: 'saving' })),
+    ]),
+    isCatalogSettled: not(stateIn({ catalog: 'loading' })),
+    canLoadInitialSnapshots: and(['canListSnapshots', 'isInitialSnapshotPage', 'isLocalRoute']),
+    catalogAccountSettled: and([
+      not(stateIn({ remote: 'checking' })),
+      not(stateIn({ remote: 'signingOut' })),
+    ]),
+    catalogPageFailed: (_, result: AccountSnapshotPage) => Boolean(result.error),
     hasRemoteDraft: ({ context }) => context.remoteDraft !== null,
     canRetryRemoteSave: and(['hasRemoteDraft', stateIn({ document: 'active' })]),
     hasRemoteLink: ({ context }) => context.remote !== null,
@@ -174,7 +255,7 @@ const documentSetup = layoutSetup.extend({
     ]),
     capturedCurrentDraft: ({ context }, output: CaptureOutput) =>
       isCurrentDraft(context, output.captured),
-    remoteSaveNeedsSignIn: (_, output: SharedSnapshot | null) => output === null,
+    remoteSaveNeedsSignIn: (_, output: SharedSnapshot | RemoteSaveResult | null) => output === null,
     initialWorkspaceNeedsRender: (_, output: LoadedWorkspace) =>
       output.records !== null && shouldRerenderWorkspace(output.records),
     hasInitialWorkspace: (_, output: LoadedWorkspace) => output.records !== null,
@@ -184,6 +265,7 @@ const documentSetup = layoutSetup.extend({
       isCurrentDraft(context, output.draft),
     isNotRemoteBusy: and([
       not(stateIn({ remote: 'capturing' })),
+      not(stateIn({ remote: 'awaitingCatalog' })),
       not(stateIn({ remote: 'saving' })),
       not(stateIn({ remote: 'confirmingDiscard' })),
       not(stateIn({ remote: 'discarding' })),
@@ -195,24 +277,24 @@ const documentSetup = layoutSetup.extend({
     canGoForwardViewport: ({ context }) => context.viewportForwardHistory.length > 0,
   },
   actions: {
-    resumeRemoteDraft: enqueueActions(({ enqueue }, output: LoadedWorkspace) => {
-      if (output.resumePending) enqueue.raise({ type: 'remote.resume' });
-    }),
-    requestRemoteSignIn: enqueueActions(({ enqueue }) => {
-      enqueue.raise({ type: 'remote.authorize', resumeSave: true });
+    clearCatalogError: assign({ catalogError: null }),
+    reportCatalogError: assign((_, cause: unknown) => ({ catalogError: toErrorMessage(cause) })),
+    requestRemoteSignIn: assign({
+      remoteError: 'Sign in with GitHub, then retry your pending action.',
     }),
     acceptRemoteDraft: assign(({ context }, output: CaptureOutput) => ({
       ...acceptSavedWorkspace(context, output.records),
       remoteDraft: output.draft,
       remoteError: null,
     })),
-    acceptRemoteSave: assign(({ context }, output: SharedSnapshot | null) => {
+    acceptRemoteSave: assign(({ context }, output: RemoteSaveResult | null) => {
       if (!output) return {};
       return {
-        remote: output,
+        remote: output.shared,
         remoteDraft: null,
         remoteError: null,
         remoteAccount: context.remoteAccount,
+        workspaces: rememberWorkspace(context.workspaces, output.workspace),
       };
     }),
     reportRemoteError: assign((_, error: unknown) => ({ remoteError: toErrorMessage(error) })),
@@ -221,25 +303,25 @@ const documentSetup = layoutSetup.extend({
     }),
     clearRemoteError: assign({ remoteError: null }),
     clearRemoteDraft: assign({ remoteDraft: null, remoteError: null }),
-    acceptRemoteAccount: assign(({ context }, id: string | null) => {
-      if (id === context.remoteAccount) return {};
-      return { remoteAccount: id, accountSnapshots: [], nextSnapshotPage: null };
+    acceptRemoteAccount: assign(({ context }, account: RemoteAccount | null) => {
+      if (account?.id === context.remoteAccount?.id) return { remoteAccount: account };
+      return { remoteAccount: account, nextSnapshotPage: 1 };
     }),
     clearRemoteAccount: assign({
       remoteAccount: null,
-      accountSnapshots: [],
-      nextSnapshotPage: null,
+      nextSnapshotPage: 1,
     }),
-    acceptAccountSnapshots: assign(({ context }, result: AccountSnapshotPage) => {
-      const continuing = result.page > 1 && result.accountId === context.remoteAccount;
-      const previous = continuing ? context.accountSnapshots : [];
-      const byGist = new Map(previous.map((snapshot) => [snapshot.gistId, snapshot]));
-      result.snapshots.forEach((snapshot) => {
-        byGist.set(snapshot.gistId, snapshot);
-      });
+    acceptCachedWorkspaces: assign(({ context }, workspaces: WorkspaceSummary[]) => ({
+      workspaces: mergeWorkspaces(context.workspaces, workspaces),
+    })),
+    acceptCatalogPage: assign(({ context }, result: AccountSnapshotPage) => {
+      const sameAccount = result.accountId === context.remoteAccount?.id;
+      const image = sameAccount ? (context.remoteAccount?.image ?? null) : null;
+      const remoteAccount = result.accountId ? { id: result.accountId, image } : null;
       return {
-        remoteAccount: result.accountId,
-        accountSnapshots: Array.from(byGist.values()),
+        remoteAccount,
+        workspaces: mergeWorkspaces(context.workspaces, result.workspaces),
+        catalogError: result.error,
         nextSnapshotPage: result.nextPage,
       };
     }),
@@ -414,8 +496,7 @@ const titleSetup = documentSetup.extend({
   },
   actions: {
     acceptRenamedWorkspace: assign(({ context }, workspace: GraphWorkspace) => {
-      const others = context.workspaces.filter((item) => item.id !== workspace.id);
-      const workspaces = [workspace].concat(others);
+      const workspaces = rememberWorkspace(context.workspaces, workspace);
       return { workspace, workspaces, titleError: null };
     }),
     reportTitleError: assign((_, error: unknown) => ({
@@ -482,15 +563,11 @@ export const appSetup = titleSetup.extend({
 
 const authFormSetup = setup({
   types: {} as {
-    context: { action: 'sign-in' | 'allow' | 'deny'; error: string | null };
-    events: { type: 'submit'; action: 'sign-in' | 'allow' | 'deny' };
+    context: { action: 'allow' | 'deny'; error: string | null };
+    events: { type: 'submit'; action: 'allow' | 'deny' };
   },
   actors: {
-    authorize: fromPromise(async ({ input }: { input: 'sign-in' | 'allow' | 'deny' }) => {
-      if (input === 'sign-in') {
-        await startGitHubSignIn();
-        return;
-      }
+    authorize: fromPromise(async ({ input }: { input: 'allow' | 'deny' }) => {
       const result = await authClient.oauth2.consent({ accept: input === 'allow' });
       if (result.error) throw new Error('The authorization request expired or was rejected.');
       if (result.data?.url) window.location.assign(result.data.url);
@@ -499,7 +576,7 @@ const authFormSetup = setup({
 });
 
 export const AUTH_FORM = authFormSetup.createMachine({
-  context: { action: 'sign-in', error: null },
+  context: { action: 'allow', error: null },
   initial: 'ready',
   states: {
     ready: {
@@ -530,11 +607,16 @@ export const getActorOutput = <Value>({ event }: { event: { output: Value } }) =
 
 export const getActorError = ({ event }: { event: { error: unknown } }) => event.error;
 
-export const getSignInCancelPath = () => {
-  if (typeof window === 'undefined') return '/m2rd/';
-  const params = new URLSearchParams(window.location.search);
-  return signInCancelPath(getSafeSignInReturn(params.get('returnTo') ?? '/m2rd/'));
-};
+function mergeWorkspaces(current: WorkspaceSummary[], imported: WorkspaceSummary[]) {
+  const byId = new Map(current.map((workspace) => [workspace.id, workspace]));
+  imported.forEach((workspace) => {
+    const existing = byId.get(workspace.id);
+    byId.set(workspace.id, Object.assign({}, workspace, existing));
+  });
+  return Array.from(byId.values()).toSorted((left, right) =>
+    right.updatedAt.localeCompare(left.updatedAt),
+  );
+}
 
 function isSameViewport(current: Viewport | undefined, next: Viewport) {
   if (!current) return false;
@@ -545,30 +627,21 @@ function isSameViewport(current: Viewport | undefined, next: Viewport) {
   return samePosition && sameZoom;
 }
 
-const startGitHubSignIn = async () => {
-  const params = new URLSearchParams(window.location.search);
-  const requested = params.get('returnTo') ?? '/m2rd/';
-  const path = getSafeSignInReturn(requested);
-  const callbackURL = window.location.origin + path;
-  const errorCallbackURL = window.location.origin + signInCancelPath(path);
-  const result = await authClient.signIn.social({
-    provider: 'github',
-    callbackURL,
-    errorCallbackURL,
-    disableRedirect: true,
+function isSnapshotEdit(context: AppMachineContext, event: AppEvent) {
+  const isCanvasChange = event.type === 'nodes.update' || event.type === 'edges.update';
+  if (!isCanvasChange) return true;
+  const isGantt = context.translation.diagramType === 'gantt';
+  if (isGantt) return false;
+  const positions = new Map(
+    context.translation.elements.nodes.map((node) => [node.id, node.position]),
+  );
+  return event.changes.some((change) => {
+    const selecting = change.type === 'select' || change.type === 'dimensions';
+    if (selecting) return false;
+    if (change.type !== 'position') return true;
+    if (!change.position) return false;
+    const position = positions.get(change.id);
+    const moved = position?.x !== change.position.x || position?.y !== change.position.y;
+    return moved;
   });
-  if (result.error) throw new Error('GitHub sign-in could not be started.');
-  if (result.data?.url) window.location.assign(result.data.url);
-};
-
-const signInCancelPath = (path: string) => {
-  if (!path.includes('?save=')) return path;
-  return `${path}&cancel=1`;
-};
-
-const getSafeSignInReturn = (path: string) => {
-  const appReturn = /^\/m2rd\/(?:\?save=[a-f0-9-]{36})?$/i.test(path);
-  const snapshotReturn = /^\/m2rd\/[a-f0-9]+-[a-f0-9]{40}$/i.test(path);
-  const allowedPath = appReturn || snapshotReturn;
-  return allowedPath ? path : '/m2rd/';
-};
+}

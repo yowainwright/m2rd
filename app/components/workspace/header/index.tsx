@@ -2,18 +2,17 @@
 
 import { useCallback, useEffect } from 'react';
 import Image from 'next/image';
-import { ChevronDown, Share2, Trash2 } from 'lucide-react';
+import { ChevronDown, Copy, Share, Trash2 } from 'lucide-react';
 import { GRAPH_SAMPLES } from '@/app/constants';
 import type { GraphDiagramType } from '@/app/graph';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/app/components/ui/dropdown-menu';
 import { Button } from '@/app/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/app/components/ui/avatar';
 import {
   Dialog,
   DialogContent,
@@ -109,8 +108,10 @@ function HeaderActions() {
   };
   return (
     <div className="col-start-3 row-start-1 flex items-center gap-1 justify-self-end sm:gap-2">
-      <SignInControl />
+      <AccountControl />
       <RemoteControl />
+      <RemoteCopyControl />
+      <RemoteError />
       <DiscardRemoteDialog />
       <ExportMenu canExport={canExport} onExport={handleExport} />
       <DeleteControl />
@@ -118,25 +119,69 @@ function HeaderActions() {
   );
 }
 
-function SignInControl() {
+function AccountControl() {
   const { send } = AppContext.useActorRef();
-  const account = AppContext.useSelector((state) => state.context.remoteAccount);
-  const authorize = { type: 'remote.authorize', resumeSave: false } as const;
-  const canSignIn = AppContext.useSelector((state) => state.can(authorize));
   useEffect(() => {
     send({ type: 'remote.account' });
   }, [send]);
-  if (account) return null;
   return (
-    <Button
-      className="h-7 px-2"
-      size="sm"
-      variant="outline"
-      disabled={!canSignIn}
-      onClick={() => send(authorize)}
-    >
-      Sign in
-    </Button>
+    <DropdownMenu>
+      <AccountTrigger />
+      <DropdownMenuContent align="end">
+        <AccountActions />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AccountTrigger() {
+  const account = AppContext.useSelector((state) => state.context.remoteAccount);
+  const authorize = { type: 'remote.authorize', resumeSave: false } as const;
+  const canSignIn = AppContext.useSelector((state) => state.can(authorize));
+  const label = account ? 'GitHub account' : 'Sign in';
+  const className = account ? 'h-7 w-7 rounded-full p-0' : 'h-7 px-2';
+  const content = account ? <AccountAvatar image={account.image} /> : 'Sign in';
+  const disabled = !account && !canSignIn;
+  return (
+    <DropdownMenuTrigger asChild>
+      <Button
+        aria-label={label}
+        className={className}
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+      >
+        {content}
+      </Button>
+    </DropdownMenuTrigger>
+  );
+}
+
+function AccountAvatar({ image }: { image: string | null }) {
+  const source = image ?? undefined;
+  return (
+    <Avatar className="size-6">
+      <AvatarImage src={source} alt="" />
+      <AvatarFallback>GH</AvatarFallback>
+    </Avatar>
+  );
+}
+
+function AccountActions() {
+  const account = AppContext.useSelector((state) => state.context.remoteAccount);
+  if (account) return <AccountSignOut />;
+  return <AccountSignIn />;
+}
+
+function AccountSignIn() {
+  const { send } = AppContext.useActorRef();
+  const authorize = { type: 'remote.authorize', resumeSave: false } as const;
+  const canSignIn = AppContext.useSelector((state) => state.can(authorize));
+  const signIn = () => send(authorize);
+  return (
+    <DropdownMenuItem disabled={!canSignIn} onSelect={signIn}>
+      github signin
+    </DropdownMenuItem>
   );
 }
 
@@ -145,51 +190,69 @@ function RemoteControl() {
   const account = AppContext.useSelector((state) => state.context.remoteAccount);
   const saving = AppContext.useSelector((state) => state.hasTag('remoteSaving'));
   const canSave = AppContext.useSelector((state) => state.can({ type: 'remote.save' }));
-  const canCopy = AppContext.useSelector((state) => state.can({ type: 'remote.copy' }));
-  const hasDraft = AppContext.useSelector((state) => Boolean(state.context.remoteDraft));
-  const accountText = account ? 'Signed in with GitHub' : 'GitHub sign-in required';
-  const saveText = hasDraft ? 'Retry GitHub save' : 'Save to GitHub';
-  const checkAccount = (open: boolean) => {
-    if (open) send({ type: 'remote.account' });
-  };
-  const label = saving ? 'Saving to GitHub' : 'Share';
+  const share = () => send({ type: 'remote.save' });
+  if (!account) return null;
   return (
-    <DropdownMenu onOpenChange={checkAccount}>
-      <DropdownMenuTrigger asChild>
-        <Button aria-label={label} variant="ghost" size="icon" className="h-7 w-7" type="button">
-          <Share2 aria-hidden="true" className="size-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-w-64">
-        <DropdownMenuLabel>{accountText}</DropdownMenuLabel>
-        <DropdownMenuLabel className="whitespace-normal font-normal">
-          Anyone with an unlisted Gist link can view it.
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!canSave} onSelect={() => send({ type: 'remote.save' })}>
-          {saveText}
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!canCopy} onSelect={() => send({ type: 'remote.copy' })}>
-          Copy saved link
-        </DropdownMenuItem>
-        <DiscardRemoteItem />
-        <AccountSignOut />
-        <RemoteFeedback />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex shrink-0">
+            <Button
+              aria-label="Share"
+              aria-busy={saving}
+              disabled={!canSave}
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              type="button"
+              onClick={share}
+            >
+              <Share aria-hidden="true" className="size-4" />
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>share</TooltipContent>
+      </Tooltip>
+      <RemoteFeedback />
+    </>
   );
 }
 
-function DiscardRemoteItem() {
+function RemoteCopyControl() {
+  const { send } = AppContext.useActorRef();
+  const pending = AppContext.useSelector((state) => state.hasTag('remoteCopyPending'));
+  const canCopy = AppContext.useSelector((state) => state.can({ type: 'remote.copy' }));
+  const visible = pending && canCopy;
+  const copy = () => send({ type: 'remote.copy' });
+  if (!visible) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          aria-label="Copy saved link"
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={copy}
+        >
+          <Copy aria-hidden="true" className="size-4" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>copy saved link</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function DiscardRemoteControl() {
   const { send } = AppContext.useActorRef();
   const hasDraft = AppContext.useSelector((state) => state.context.remoteDraft !== null);
   const canDiscard = AppContext.useSelector((state) => state.can({ type: 'remote.discard' }));
   if (!hasDraft) return null;
   const discard = () => send({ type: 'remote.discard' });
   return (
-    <DropdownMenuItem disabled={!canDiscard} onSelect={discard}>
+    <Button variant="outline" disabled={!canDiscard} onClick={discard}>
       Discard pending save…
-    </DropdownMenuItem>
+    </Button>
   );
 }
 
@@ -224,27 +287,77 @@ function DiscardRemoteDialog() {
 
 function AccountSignOut() {
   const { send } = AppContext.useActorRef();
-  const account = AppContext.useSelector((state) => state.context.remoteAccount);
-  if (!account) return null;
+  const canSignOut = AppContext.useSelector((state) => state.can({ type: 'remote.signOut' }));
+  const signOut = () => send({ type: 'remote.signOut' });
   return (
-    <DropdownMenuItem onSelect={() => send({ type: 'remote.signOut' })}>Sign out</DropdownMenuItem>
+    <DropdownMenuItem disabled={!canSignOut} onSelect={signOut}>
+      signout
+    </DropdownMenuItem>
   );
 }
 
 function RemoteFeedback() {
   const saving = AppContext.useSelector((state) => state.hasTag('remoteSaving'));
-  const copied = AppContext.useSelector((state) => state.hasTag('remoteCopied'));
-  const error = AppContext.useSelector((state) => state.context.remoteError);
+  if (!saving) return null;
   return (
-    <>
-      {saving && <DropdownMenuLabel role="status">Saving to GitHub…</DropdownMenuLabel>}
-      {copied && <DropdownMenuLabel role="status">Saved link copied</DropdownMenuLabel>}
-      {error && (
-        <DropdownMenuLabel role="alert" className="whitespace-normal">
-          {error}
-        </DropdownMenuLabel>
-      )}
-    </>
+    <span role="status" className="sr-only">
+      link generating
+    </span>
+  );
+}
+
+function RemoteError() {
+  const { send } = AppContext.useActorRef();
+  const error = AppContext.useSelector((state) => state.context.remoteError);
+  const operationError = AppContext.useSelector((state) => state.context.operationError);
+  const copyFailed = AppContext.useSelector((state) => state.matches({ remote: 'copyFailed' }));
+  const discarding = AppContext.useSelector(
+    (state) =>
+      state.matches({ remote: 'confirmingDiscard' }) || state.matches({ remote: 'discarding' }),
+  );
+  const hidden = !error || Boolean(operationError) || discarding;
+  if (hidden) return null;
+  const title = copyFailed ? 'Link not copied' : 'GitHub error';
+  const message = copyFailed
+    ? `Your graph was shared, but its link could not be copied. ${error}`
+    : error;
+  const dismiss = () => send({ type: 'remote.dismiss' });
+  const handleOpenChange = (open: boolean) => {
+    if (!open) dismiss();
+  };
+  return (
+    <Dialog open onOpenChange={handleOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription role="alert">{message}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DiscardRemoteControl />
+          <RemoteRetry />
+          <Button variant="outline" onClick={dismiss}>
+            Dismiss
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RemoteRetry() {
+  const { send } = AppContext.useActorRef();
+  const copyFailed = AppContext.useSelector((state) => state.matches({ remote: 'copyFailed' }));
+  const hasDraft = AppContext.useSelector((state) => state.context.remoteDraft !== null);
+  const type = copyFailed ? 'remote.copy' : 'remote.save';
+  const canRetry = AppContext.useSelector((state) => state.can({ type }));
+  const canShowRetry = hasDraft || copyFailed;
+  if (!canShowRetry) return null;
+  const label = copyFailed ? 'Copy saved link' : 'Retry GitHub save';
+  const retry = () => send({ type });
+  return (
+    <Button disabled={!canRetry} onClick={retry}>
+      {label}
+    </Button>
   );
 }
 
@@ -321,7 +434,7 @@ function DiagramTypeControl() {
           <DropdownMenuTrigger asChild>
             <Button
               aria-label={`${HEADER_LABELS.diagramType}: ${label}`}
-              className="h-7 shrink-0 gap-1 px-2"
+              className="h-7 shrink-0 gap-1 px-2 text-xs font-normal"
               disabled={!canNavigate}
               size="sm"
               type="button"

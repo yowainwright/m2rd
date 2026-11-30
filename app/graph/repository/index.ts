@@ -1,4 +1,5 @@
-import type { RemoteDraft, SharedSnapshot } from '@/app/types';
+import type { RemoteDraft, SharedSnapshot, WorkspaceSummary } from '@/app/types';
+import type { Snapshot } from '../snapshot';
 import Dexie from 'dexie';
 import {
   GRAPH_DATABASE_NAME,
@@ -18,6 +19,15 @@ import type {
   GraphWorkspace,
   UpdateGraphRecordsInput,
 } from '../types';
+
+type StoredSnapshot = {
+  workspaceId: string;
+  snapshot: SharedSnapshot;
+  inputId?: string;
+  editingWorkspaceId?: string;
+  publishedName?: string;
+};
+type CachedSnapshot = { stored: StoredSnapshot; records: GraphRecords };
 
 const database = new Dexie(GRAPH_DATABASE_NAME) as GraphDatabase;
 
@@ -41,9 +51,7 @@ database
 database.version(3).stores({ remoteDrafts: 'saveId, workspaceId', remoteSnapshots: 'workspaceId' });
 
 export const remoteDrafts = database.table<RemoteDraft, string>('remoteDrafts');
-const remoteSnapshots = database.table<{ workspaceId: string; snapshot: SharedSnapshot }, string>(
-  'remoteSnapshots',
-);
+const remoteSnapshots = database.table<StoredSnapshot, string>('remoteSnapshots');
 
 export const graphRepository: GraphRepository = {
   create(input) {
@@ -85,13 +93,96 @@ export const readRemoteSnapshot = async (workspaceId: string) => {
   return record?.snapshot;
 };
 
-export const rememberRemoteSnapshot = (workspaceId: string, snapshot: SharedSnapshot) =>
-  remoteSnapshots.put({ workspaceId, snapshot });
+export const readInitialRecords = async (workspaceId: string) => {
+  const records = await graphRepository.read(workspaceId);
+  const stored = await remoteSnapshots.get(workspaceId);
+  if (!records) return records;
+  if (!stored?.editingWorkspaceId) return records;
+  const unchanged =
+    records.input.id === stored.inputId && records.workspace.name === stored.publishedName;
+  if (!unchanged) return records;
+  return (await graphRepository.read(stored.editingWorkspaceId)) ?? records;
+};
 
-export const completeRemoteDraft = (draft: RemoteDraft, snapshot: SharedSnapshot) =>
-  database.transaction('rw', [remoteDrafts, remoteSnapshots], async () => {
-    await rememberRemoteSnapshot(draft.workspaceId, snapshot);
+export const listWorkspaceSummaries = async (): Promise<WorkspaceSummary[]> => {
+  const workspaces = await graphRepository.list();
+  const stored = await remoteSnapshots.toArray();
+  const links = new Map(stored.map(({ workspaceId, snapshot }) => [workspaceId, snapshot]));
+  return workspaces.map((workspace) => {
+    const snapshot = links.get(workspace.id);
+    if (!snapshot) return workspace;
+    const shared = { gistId: snapshot.gistId, revision: snapshot.revision };
+    return Object.assign({}, workspace, { shared });
+  });
+};
+
+export const cacheRemoteSnapshot = (
+  snapshot: Snapshot,
+  shared: SharedSnapshot,
+  signal: AbortSignal,
+  capacity = Infinity,
+) =>
+  database.transaction('rw', [...tables, remoteSnapshots], async () => {
+    signal.throwIfAborted();
+    const existing = await findStoredSnapshot(shared.gistId);
+    if (existing) {
+      const records = await reusePublishedSnapshot(existing, snapshot, shared);
+      signal.throwIfAborted();
+      return records;
+    }
+    const count = await database.workspaces.count();
+    if (count >= capacity) return null;
+    const { workspace, input, translation } = snapshot.records;
+    const source = { workspace: { name: workspace.name }, input, translation };
+    const records = createRecords(source, crypto.randomUUID(), 1, workspace.updatedAt);
+    const saved = await putRecords(records);
+    signal.throwIfAborted();
+    await rememberRemoteSnapshot(saved.workspace.id, shared, saved.input.id);
+    signal.throwIfAborted();
+    return saved;
+  });
+
+export const rememberRemoteSnapshot = (
+  workspaceId: string,
+  snapshot: SharedSnapshot,
+  inputId?: string,
+) => remoteSnapshots.put({ workspaceId, snapshot, inputId });
+
+export const completeRemoteDraft = (
+  draft: RemoteDraft,
+  snapshot: SharedSnapshot,
+  captured: Omit<GraphRecords, 'versions'>,
+) =>
+  database.transaction('rw', [...tables, remoteDrafts, remoteSnapshots], async () => {
+    const destination = await findStoredSnapshot(snapshot.gistId);
+    const alreadyImported = destination && destination.records.workspace.id !== draft.workspaceId;
+    if (alreadyImported) {
+      await remoteSnapshots.update(destination.stored.workspaceId, {
+        editingWorkspaceId: draft.workspaceId,
+        publishedName: captured.workspace.name,
+      });
+      await remoteDrafts.delete(draft.saveId);
+      const shared = { gistId: snapshot.gistId, revision: snapshot.revision };
+      return Object.assign({}, destination.records.workspace, { shared });
+    }
+    const existing = await remoteSnapshots.get(draft.workspaceId);
+    const separate = existing && existing.snapshot.gistId !== snapshot.gistId;
+    let records = captured;
+    if (separate) {
+      records = await putRecords(
+        createRecords(captured, crypto.randomUUID(), 1, captured.workspace.updatedAt),
+      );
+    }
+    await remoteSnapshots.put({
+      workspaceId: records.workspace.id,
+      snapshot,
+      inputId: records.input.id,
+      editingWorkspaceId: separate ? draft.workspaceId : undefined,
+      publishedName: records.workspace.name,
+    });
     await remoteDrafts.delete(draft.saveId);
+    const shared = { gistId: snapshot.gistId, revision: snapshot.revision };
+    return Object.assign({}, records.workspace, { shared });
   });
 
 export const getWorkspaceLabel = (workspace: GraphWorkspace, fallback = workspace.id) => {
@@ -103,11 +194,73 @@ export const getWorkspaceLabel = (workspace: GraphWorkspace, fallback = workspac
 async function updateRecords(records: UpdateGraphRecordsInput) {
   const existing = await readRecords(records.workspace.id);
   if (!existing) throw new Error('Workspace is missing saved records.');
-  const version = existing.input.version + 1;
+  const latestVersion = existing.versions[0]?.version ?? existing.input.version;
+  const version = latestVersion + 1;
   const input = Object.assign({}, records.input, { format: GRAPH_INPUT_FORMAT });
   const update = Object.assign({}, records, { input });
   const created = createRecords(update, existing.workspace.id, version);
   return putRecords(created);
+}
+
+async function findStoredSnapshot(gistId: string) {
+  const candidates = await remoteSnapshots
+    .filter((row) => row.snapshot.gistId === gistId)
+    .toArray();
+  for (const stored of candidates) {
+    const records = await readRecords(stored.workspaceId);
+    if (records) return { stored, records };
+  }
+  return null;
+}
+
+async function reusePublishedSnapshot(
+  existing: CachedSnapshot,
+  snapshot: Snapshot,
+  shared: SharedSnapshot,
+) {
+  const inputId = existing.stored.inputId ?? snapshot.records.input.id;
+  const sameRevision = existing.stored.snapshot.revision === shared.revision;
+  const cached = sameRevision ? await readRecords(existing.records.workspace.id, inputId) : null;
+  if (!cached) return restorePublishedSnapshot(existing.records, snapshot);
+  const workspace = Object.assign({}, cached.workspace, { name: snapshot.records.workspace.name });
+  return Object.assign({}, cached, { workspace });
+}
+
+function restorePublishedSnapshot(existing: GraphRecords, snapshot: Snapshot) {
+  const { workspace, input, translation } = snapshot.records;
+  const source = { workspace: { name: workspace.name }, input, translation };
+  const latestVersion = existing.versions[0]?.version ?? existing.input.version;
+  const records = createRecords(
+    source,
+    existing.workspace.id,
+    latestVersion + 1,
+    workspace.updatedAt,
+  );
+  return Object.assign({}, records, { versions: existing.versions });
+}
+
+function createRecords(
+  records: CreateGraphRecordsInput,
+  workspaceId: string = records.workspace.id || crypto.randomUUID(),
+  version = 1,
+  updatedAt = new Date().toISOString(),
+): GraphRecords {
+  const id = crypto.randomUUID();
+  const translationId = crypto.randomUUID();
+  const input = Object.assign({}, records.input, { id, updatedAt, version, workspaceId });
+  const translation = Object.assign({}, records.translation, {
+    id: translationId,
+    inputId: id,
+    updatedAt,
+  });
+  const workspace = Object.assign({}, records.workspace, {
+    activeInputId: id,
+    activeTranslationId: translationId,
+    id: workspaceId,
+    updatedAt,
+  });
+  const versions = [toVersion(input)];
+  return { input, translation, versions, workspace };
 }
 
 async function putRecords(records: GraphRecords) {
@@ -125,34 +278,6 @@ async function deleteInputs(inputs: GraphInput[]) {
   const ids = inputs.map((input) => input.id);
   await database.translations.where('inputId').anyOf(ids).delete();
   await database.inputs.bulkDelete(ids);
-}
-
-function createRecords(
-  records: CreateGraphRecordsInput,
-  workspaceId: string = records.workspace.id || crypto.randomUUID(),
-  version = 1,
-): GraphRecords {
-  const id = crypto.randomUUID();
-  const translationId = crypto.randomUUID();
-  const updatedAt = new Date().toISOString();
-  const input = Object.assign({}, records.input, { id, updatedAt, version, workspaceId });
-  const translation = Object.assign({}, records.translation, {
-    id: translationId,
-    inputId: id,
-    updatedAt,
-  });
-  const workspace = Object.assign({}, records.workspace, {
-    activeInputId: id,
-    activeTranslationId: translationId,
-    id: workspaceId,
-    updatedAt,
-  });
-  const versions = [toVersion(input)];
-  return { input, translation, versions, workspace };
-}
-
-function toVersion({ id, updatedAt, version }: GraphInput) {
-  return { id, updatedAt, version };
 }
 
 async function readRecords(workspaceId: string, versionId?: string): Promise<GraphRecords | null> {
@@ -175,4 +300,8 @@ function readInputs(workspaceId: string) {
   const lower = [workspaceId, Dexie.minKey];
   const upper = [workspaceId, Dexie.maxKey];
   return database.inputs.where('[workspaceId+version]').between(lower, upper).reverse().toArray();
+}
+
+function toVersion({ id, updatedAt, version }: GraphInput) {
+  return { id, updatedAt, version };
 }
