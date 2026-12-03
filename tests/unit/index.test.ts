@@ -5,7 +5,13 @@ import { appMachine } from '@/app';
 import { APP_INITIAL_CONTEXT, GRAPH_SAMPLES } from '@/app/constants';
 import type { GraphRecords, GraphRenderResult, GraphWorkspace } from '@/app/graph';
 import type { GraphExportResult } from '@/app/export';
-import type { AppContext, LoadedWorkspace } from '@/app/types';
+import type {
+  AccountSnapshotPage,
+  AppContext,
+  LoadedWorkspace,
+  RemoteAccount,
+  RemoteSaveResult,
+} from '@/app/types';
 import type { SavedWorkspace } from '@/app/state/types';
 import { graphRepository } from '@/app/graph';
 import { remoteDrafts, rememberRemoteSnapshot } from '@/app/graph/repository';
@@ -57,6 +63,173 @@ const waitUntilReady = (actor: ActorRefFrom<typeof appMachine>) =>
   vi.waitFor(() =>
     expect(actor.getSnapshot().matches({ document: { active: 'ready' } })).toBe(true),
   );
+
+it.each([0, 80, 95, 100, 101])(
+  'automatically lists only below 100 cached diagrams (%i)',
+  async (count) => {
+    const workspaces = Array.from({ length: count }, (_, index) => ({
+      ...records.workspace,
+      id: `local-${index}`,
+    }));
+    const list = vi.fn(() => Promise.resolve(snapshotPage()));
+    const actor = startActor({
+      initialize: fromPromise<LoadedWorkspace>(() =>
+        Promise.resolve({ records: null, workspaces }),
+      ),
+      account: fromPromise<RemoteAccount | null>(() =>
+        Promise.resolve({ id: 'owner', image: null }),
+      ),
+      listRemote: fromPromise(list),
+    });
+    actor.send({ type: 'remote.account' });
+    await waitUntilReady(actor);
+    await vi.waitFor(() => expect(actor.getSnapshot().context.remoteAccount?.id).toBe('owner'));
+    if (count >= 100) {
+      expect(list).not.toHaveBeenCalled();
+      return;
+    }
+    await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+    actor.send({ type: 'remote.list' });
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  },
+);
+
+it('allows edits and sign-out to cancel one pending page without accepting its stale result', async () => {
+  const pending = Promise.withResolvers<AccountSnapshotPage>();
+  let requestSignal: AbortSignal | undefined;
+  const list = vi.fn(({ signal }: { signal: AbortSignal }) => {
+    requestSignal = signal;
+    return pending.promise;
+  });
+  const actor = startActor({
+    account: fromPromise<RemoteAccount | null>(() => Promise.resolve({ id: 'owner', image: null })),
+    signOut: fromPromise(() => Promise.resolve()),
+    listRemote: fromPromise(list),
+  });
+  actor.send({ type: 'remote.account' });
+  await waitUntilReady(actor);
+  await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+  actor.send({ type: 'remote.list' });
+  actor.send({ type: 'remote.list' });
+  actor.send({ type: 'input.update', source: 'flowchart LR; Preserved --> Edit' });
+  actor.send({ type: 'remote.signOut' });
+  await vi.waitFor(() => expect(actor.getSnapshot().context.remoteAccount).toBeNull());
+  expect(requestSignal?.aborted).toBe(true);
+  pending.resolve(snapshotPage());
+  await waitUntilReady(actor);
+  expect(list).toHaveBeenCalledOnce();
+  expect(actor.getSnapshot().context.input.source).toContain('Preserved --> Edit');
+  expect(actor.getSnapshot().context.workspaces).toEqual([]);
+});
+
+it('cancels the prior account page before loading the newly checked account', async () => {
+  const pending = Promise.withResolvers<AccountSnapshotPage>();
+  let account: RemoteAccount = { id: 'first', image: null };
+  let firstSignal: AbortSignal | undefined;
+  const list = vi.fn(({ input, signal }: { input: AppContext; signal: AbortSignal }) => {
+    if (input.remoteAccount?.id === 'first') {
+      firstSignal = signal;
+      return pending.promise;
+    }
+    return Promise.resolve({ ...snapshotPage(), accountId: 'second', nextPage: null });
+  });
+  const actor = startActor({
+    account: fromPromise<RemoteAccount | null>(() => Promise.resolve(account)),
+    listRemote: fromPromise(list),
+  });
+  actor.send({ type: 'remote.account' });
+  await waitUntilReady(actor);
+  await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+  account = { id: 'second', image: null };
+  actor.send({ type: 'remote.account' });
+  await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(firstSignal?.aborted).toBe(true);
+  pending.resolve({ ...snapshotPage(), accountId: 'first', workspaces: [records.workspace] });
+  await waitUntilReady(actor);
+  expect(actor.getSnapshot().context.remoteAccount?.id).toBe('second');
+  expect(actor.getSnapshot().context.nextSnapshotPage).toBeNull();
+  expect(actor.getSnapshot().context.workspaces).toEqual([]);
+});
+
+it('reconciles committed cache rows when sign-out cancels a page, preserving the editor', async () => {
+  const pending = Promise.withResolvers<AccountSnapshotPage>();
+  let cached: GraphWorkspace[] = [];
+  const actor = startActor({
+    account: fromPromise<RemoteAccount | null>(() => Promise.resolve({ id: 'owner', image: null })),
+    signOut: fromPromise(() => Promise.resolve()),
+    refreshCatalog: fromPromise(() => Promise.resolve(cached)),
+    listRemote: fromPromise(() => pending.promise),
+  });
+  actor.send({ type: 'remote.account' });
+  await vi.waitFor(() => expect(actor.getSnapshot().hasTag('listingSnapshots')).toBe(true));
+  cached = [records.workspace];
+  actor.send({ type: 'input.update', source: 'flowchart LR; Still --> Editing' });
+  actor.send({ type: 'remote.signOut' });
+  await vi.waitFor(() => expect(actor.getSnapshot().context.workspaces).toEqual(cached));
+  expect(actor.getSnapshot().context.input.source).toContain('Still --> Editing');
+  expect(actor.getSnapshot().context.remoteAccount).toBeNull();
+});
+
+it('preserves the published link when a cached diagram is renamed locally', async () => {
+  const shared = { gistId: 'ab', revision: 'a'.repeat(40) };
+  const workspace = Object.assign({}, records.workspace, { shared });
+  const renamed = Object.assign({}, records.workspace, { name: 'Local title' });
+  const actor = startActor({
+    initialize: fromPromise<LoadedWorkspace>(() =>
+      Promise.resolve({ records, workspaces: [workspace] }),
+    ),
+    rename: fromPromise(() => Promise.resolve(renamed)),
+  });
+  await waitUntilReady(actor);
+  actor.send({ type: 'title.edit' });
+  actor.send({ type: 'workspace.rename', name: 'Local title' });
+  actor.send({ type: 'title.confirm' });
+  await vi.waitFor(() =>
+    expect(actor.getSnapshot().context.workspaces[0]).toMatchObject({
+      name: 'Local title',
+      shared,
+    }),
+  );
+});
+
+it.each([false, true])(
+  'waits for the catalog before submitting Share (catalog failure: %s)',
+  async (failed) => {
+    const pending = Promise.withResolvers<AccountSnapshotPage>();
+    const submission = Promise.withResolvers<RemoteSaveResult | null>();
+    const draft = { saveId: 'pending', workspaceId: records.workspace.id, snapshot: '{}' };
+    const capture = vi.fn(({ input }: { input: AppContext }) =>
+      Promise.resolve({ records, draft, captured: input }),
+    );
+    const save = vi.fn(() => submission.promise);
+    const list = vi.fn(() => pending.promise);
+    const actor = startActor({
+      account: fromPromise<RemoteAccount | null>(() =>
+        Promise.resolve({ id: 'owner', image: null }),
+      ),
+      listRemote: fromPromise(list),
+      captureRemote: fromPromise(capture),
+      saveRemote: fromPromise<RemoteSaveResult | null, AppContext>(save),
+    });
+    actor.send({ type: 'remote.account' });
+    await vi.waitFor(() => expect(actor.getSnapshot().hasTag('listingSnapshots')).toBe(true));
+    await waitUntilReady(actor);
+    actor.send({ type: 'remote.save' });
+    await vi.waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    expect(save).not.toHaveBeenCalled();
+    actor.send({ type: 'remote.list' });
+    if (failed) pending.reject(new Error('Catalog unavailable.'));
+    else pending.resolve(snapshotPage());
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    actor.send({ type: 'remote.list' });
+    expect(list).toHaveBeenCalledOnce();
+    submission.resolve(null);
+    await vi.waitFor(() => expect(actor.getSnapshot().context.remoteError).toContain('Sign in'));
+    expect(save).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(actor.getSnapshot().matches({ catalog: 'idle' })).toBe(true));
+    expect(actor.getSnapshot().context.remoteAccount).toBeNull();
+  },
+);
 
 it.each(Object.values(GRAPH_SAMPLES))(
   'creates a fresh $label sample without changing saved workspaces',
@@ -261,3 +434,7 @@ it('keeps the pending save on cancel and discards only that save after confirmat
     await remoteDrafts.delete(saveId);
   }
 });
+
+function snapshotPage(): AccountSnapshotPage {
+  return { accountId: 'owner', page: 1, nextPage: 2, snapshots: [], workspaces: [], error: null };
+}

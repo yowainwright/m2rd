@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/app/graph/constants';
-import { encodeSnapshot } from '@/app/graph/snapshot';
+import { encodeSnapshot, formatSnapshotLink, getSnapshotFileName } from '@/app/graph/snapshot';
 import {
   createPublicSnapshotReader,
   discoverSnapshots,
@@ -26,6 +26,176 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it('creates separate secret snapshots and lists their original README links after metadata revisions', async () => {
+  const first = await save({ snapshot: await snapshot('First share') }, author);
+  const second = await save({ snapshot: await snapshot('Edited share') }, author);
+  expect(second.gistId).not.toBe(first.gistId);
+  const gist = await fetch(`https://api.github.com/gists/${first.gistId}`).then((result) =>
+    result.json(),
+  );
+  expect(gist.public).toBe(false);
+  expect(gist.files['README.md'].content).toContain(`](${first.url})`);
+  const files = Object.keys(gist.files).filter((name) => name.endsWith('.json'));
+  expect(files).toEqual([first.fileName]);
+  expect(gist.history[0].version).not.toBe(first.revision);
+  const listed = await discoverSnapshots(author, signal, 1, vi.fn());
+  expect(listed.snapshots.find(({ gistId }) => gistId === first.gistId)?.url).toBe(first.url);
+  expect((await readSnapshot(first, signal)).snapshot.records.workspace.name).toBe('First share');
+  expect((await readSnapshot(second, signal)).snapshot.records.workspace.name).toBe('Edited share');
+});
+
+it.each([false, true])(
+  'recovers a failed README write without another Gist (applied: %s)',
+  async (applied) => {
+    const upstream = failNextReadmeWrite(applied);
+    const request = { snapshot: await snapshot('Retry share') };
+    await expect(save(request, author)).rejects.toMatchObject({ outcomeUnknown: true });
+    const recovered = await save({ ...request, reconcileOnly: true }, author);
+    const creates = upstream.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(creates).toHaveLength(1);
+    const gist = await fetch(`https://api.github.com/gists/${recovered.gistId}`).then((result) =>
+      result.json(),
+    );
+    expect(recovered.revision).toBe(gist.history.at(-1).version);
+    expect(gist.files['README.md'].content).toContain(`](${recovered.url})`);
+    await expect(save({ ...request, reconcileOnly: true }, author)).resolves.toEqual(recovered);
+  },
+);
+
+it('recovers the created Gist after revision lookup fails without creating another Gist', async () => {
+  const upstream = vi.fn(fetch);
+  let failed = false;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const failsLookup = !failed && String(input).includes('/commits?');
+    if (failsLookup) {
+      failed = true;
+      return Promise.reject(new Error('The revision lookup timed out.'));
+    }
+    return upstream(input, init);
+  });
+  const request = { snapshot: await snapshot('Recover created Gist') };
+  await expect(save(request, author)).rejects.toMatchObject({ outcomeUnknown: true });
+  const recovered = await save({ ...request, reconcileOnly: true }, author);
+  const creates = upstream.mock.calls.filter(([, init]) => init?.method === 'POST');
+  expect(creates).toHaveLength(1);
+  const gist = await fetch(`https://api.github.com/gists/${recovered.gistId}`).then((response) =>
+    response.json(),
+  );
+  expect(gist.files['README.md'].content).toContain(recovered.url);
+  const published = await readSnapshot(recovered, signal);
+  expect(published.snapshot.records.workspace.name).toBe('Recover created Gist');
+});
+
+it('preserves source attribution in a new no-target shared snapshot', async () => {
+  const original = await save({ snapshot: await snapshot('Original source') }, author);
+  const { gistId, revision, fileName } = original;
+  const forkedFrom = { gistId, revision, fileName };
+  const draft = JSON.parse(await snapshot('Attributed copy'));
+  const text = JSON.stringify({ ...draft, forkedFrom });
+  const shared = await save({ snapshot: text }, recipient);
+  const published = await readSnapshot(shared, signal);
+  expect(shared.forkedFrom).toEqual(forkedFrom);
+  expect(published.snapshot.forkedFrom).toEqual(forkedFrom);
+});
+
+it.each([author, recipient])(
+  'repairs a public-source create after a failed README write for $githubId',
+  async (account) => {
+    const original = await save({ snapshot: await snapshot('Public source') }, author);
+    markGistPublic(original.gistId);
+    const upstream = failNextReadmeWrite();
+    const request = { snapshot: await snapshot('Private copy'), target: original };
+    await expect(save(request, account)).rejects.toMatchObject({ outcomeUnknown: true });
+    const recovered = await save({ ...request, reconcileOnly: true }, account);
+    expect(recovered.gistId).not.toBe(original.gistId);
+    const creates = upstream.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(creates).toHaveLength(1);
+    const gist = await fetch(`https://api.github.com/gists/${recovered.gistId}`).then((result) =>
+      result.json(),
+    );
+    expect(gist.files['README.md']?.content).toContain(recovered.url);
+  },
+);
+
+it('keeps legacy snapshot links and ignores README links belonging to another Gist', async () => {
+  const text = await snapshot('Legacy share');
+  const fileName = getSnapshotFileName(1, JSON.parse(text).saveId);
+  const files = { [fileName]: { content: text } };
+  const body = JSON.stringify({ files, public: false, description: 'm2rd snapshot' });
+  const response = await fetch('https://api.github.com/gists', { method: 'POST', body });
+  const gist = await response.json();
+  const link = { gistId: gist.id, revision: gist.history[0].version };
+  const legacy = await discoverSnapshots(author, signal, 1, vi.fn());
+  expect(legacy.snapshots[0].url).toBe(formatSnapshotLink(link));
+  const foreign = formatSnapshotLink({ gistId: 'ffff', revision: 'a'.repeat(40) });
+  const readme = { 'README.md': { content: `[Open diagram](${foreign})` } };
+  await fetch(`https://api.github.com/gists/${gist.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ files: readme }),
+  });
+  const listed = await discoverSnapshots(author, signal, 1, vi.fn());
+  expect(listed.snapshots[0].gistId).toBe(gist.id);
+  expect(listed.snapshots[0].url).not.toBe(foreign);
+});
+
+it.each(['missing', 'invalid'])(
+  'falls back from a %s README snapshot and recovers the same save',
+  async (kind) => {
+    const text = await snapshot('Healthy snapshot');
+    const request = { snapshot: text };
+    const original = await save(request, author);
+    let brokenRevision = 'f'.repeat(40);
+    if (kind === 'invalid') {
+      const bad = { [original.fileName]: { content: '{}' } };
+      const response = await fetch(`https://api.github.com/gists/${original.gistId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ files: bad }),
+      });
+      brokenRevision = (await response.json()).history[0].version;
+    }
+    const destination = formatSnapshotLink({ gistId: original.gistId, revision: brokenRevision });
+    const files = {
+      [original.fileName]: { content: text },
+      'README.md': { content: `[Open diagram](${destination})` },
+    };
+    const updated = await fetch(`https://api.github.com/gists/${original.gistId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ files }),
+    });
+    const revision = (await updated.json()).history[0].version;
+    const fallback = formatSnapshotLink({ gistId: original.gistId, revision });
+    const listed = await discoverSnapshots(author, signal, 1, vi.fn());
+    expect(listed.snapshots[0]?.url).toBe(fallback);
+    const recovered = await save({ ...request, reconcileOnly: true }, author);
+    expect(recovered.url).toBe(fallback);
+    const remaining = await fetch('https://api.github.com/gists').then((response) =>
+      response.json(),
+    );
+    expect(remaining).toHaveLength(1);
+  },
+);
+
+it('does not replace a valid README link when its published revision temporarily fails', async () => {
+  const request = { snapshot: await snapshot('Keep published link') };
+  const shared = await save(request, author);
+  const upstream = vi.fn(fetch);
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const published =
+      String(input) === `https://api.github.com/gists/${shared.gistId}/${shared.revision}`;
+    if (published) return Promise.resolve(new Response(null, { status: 503 }));
+    return upstream(input, init);
+  });
+  const listed = await discoverSnapshots(author, signal, 1, vi.fn());
+  expect(listed).toMatchObject({ snapshots: [], incomplete: true });
+  await expect(save({ ...request, reconcileOnly: true }, author)).rejects.toMatchObject({
+    status: 502,
+  });
+  const writes = upstream.mock.calls.filter(
+    ([, init]) => init?.method === 'PATCH' || init?.method === 'POST',
+  );
+  expect(writes).toHaveLength(0);
 });
 
 it('shares a cached frozen revision and charges failed lookups to the requesting peer', async () => {
@@ -92,6 +262,7 @@ it('fetches only the requested discovery page, including pages without matching 
   await expect(discoverSnapshots(author, signal, 2, vi.fn())).resolves.toEqual({
     snapshots: [],
     hasNext: true,
+    incomplete: false,
   });
   expect(upstream).toHaveBeenCalledTimes(1);
   expect(upstream).toHaveBeenCalledWith(
@@ -124,6 +295,7 @@ it('bounds concurrent discovery pages and detail reads across accounts', async (
   await expect(discoverSnapshots(recipient, signal, 1, waitingAccountCharge)).resolves.toEqual({
     snapshots: [],
     hasNext: false,
+    incomplete: false,
   });
   expect(waitingAccountCharge).toHaveBeenCalledOnce();
 });
@@ -161,6 +333,64 @@ it('restarts discovery at page one when a continuation belongs to a different se
   }
 });
 
+it('imports 20 authenticated cold revisions without spending the public read budget', async () => {
+  let shares: Awaited<ReturnType<typeof save>>[] = [];
+  for (const index of Array.from({ length: 20 }, (_, value) => value)) {
+    const shared = await save({ snapshot: await snapshot(`Import ${index}`) }, author);
+    shares = shares.concat(shared);
+  }
+  const fixture = await startAuthFixture();
+  vi.stubGlobal('fetch', githubFixtureFetch(fetch));
+  try {
+    const cookie = await signInFixture(fixture);
+    const headers = { cookie, Origin: fixture.frontendOrigin };
+    const listed = await fetch(fixture.origin + '/api/snapshots?import=20', { headers });
+    expect(listed.status).toBe(200);
+    const imported = await listed.json();
+    expect(imported).toHaveLength(20);
+    expect(imported.every((item: { snapshot: unknown }) => item.snapshot)).toBe(true);
+    for (const share of shares.slice(0, 12)) {
+      const path = `/api/snapshots/${share.gistId}/${share.revision}`;
+      expect((await fetch(fixture.origin + path)).status).toBe(200);
+    }
+    const limited = await fetch(fixture.origin + '/api/snapshots?import=5', { headers });
+    expect(await limited.json()).toHaveLength(5);
+    const anonymous = await fetch(fixture.origin + '/api/snapshots?import=20');
+    expect(anonymous.status).toBe(401);
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('keeps transient discovery failures retryable while skipping already imported Gists', async () => {
+  const failed = await save({ snapshot: await snapshot('Recovered') }, author);
+  await save({ snapshot: await snapshot('Available') }, author);
+  const fixture = await startAuthFixture();
+  const upstream = githubFixtureFetch(fetch);
+  let unavailable = true;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const fails = unavailable && String(input) === `https://api.github.com/gists/${failed.gistId}`;
+    if (!fails) return upstream(input, init);
+    unavailable = false;
+    return Promise.resolve(new Response(null, { status: 502 }));
+  });
+  try {
+    const cookie = await signInFixture(fixture);
+    const headers = { cookie, Origin: fixture.frontendOrigin };
+    const url = fixture.origin + '/api/snapshots?import=20';
+    const partial = await fetch(url, { headers });
+    const imported = await partial.json();
+    expect(imported).toHaveLength(1);
+    expect(partial.headers.get('M2rd-Snapshot-Error')).toContain('Retry');
+    const retry = await fetch(url + '&cached=' + imported[0].gistId, { headers });
+    expect(retry.headers.get('M2rd-Snapshot-Error')).toBeNull();
+    const recovered = await retry.json();
+    expect(recovered.map((item: { gistId: string }) => item.gistId)).toEqual([failed.gistId]);
+  } finally {
+    await fixture.close();
+  }
+});
+
 it('appends a new owner snapshot, reconciles a retry, and keeps both frozen revisions readable', async () => {
   const first = await save({ snapshot: await snapshot('Original') }, author);
   const edited = await snapshot('Edited');
@@ -187,6 +417,10 @@ it('forks the exact original attribution into the recipient account and appends 
   expect(loaded.snapshot.records.workspace.name).toBe('Recipient edit');
   const { gistId, revision, fileName } = original;
   expect(loaded.snapshot.forkedFrom).toEqual({ gistId, revision, fileName });
+  const gist = await fetch(`https://api.github.com/gists/${fork.gistId}`).then((result) =>
+    result.json(),
+  );
+  expect(gist.files['README.md'].content).toContain(fork.url);
   const newer = await save({ snapshot: await snapshot('Next edit'), target: fork }, recipient);
   expect(newer.gistId).toBe(fork.gistId);
   expect((await readSnapshot(original, signal)).snapshot.records.workspace.name).toBe('Original');
@@ -204,10 +438,12 @@ it.each([author, recipient])(
     expect(edited.forkedFrom).toEqual({ gistId, revision, fileName });
     await expect(save({ ...request, reconcileOnly: true }, account)).resolves.toEqual(edited);
     const writes = upstream.mock.calls.filter(([, init]) => init?.method);
-    expect(writes).toHaveLength(1);
-    const [[url, init]] = writes;
+    expect(writes).toHaveLength(2);
+    const [[url, init], [readmeUrl, readmeInit]] = writes;
     expect(url).toBe('https://api.github.com/gists');
     expect(JSON.parse(String(init?.body)).public).toBe(false);
+    expect(readmeUrl).toBe(`https://api.github.com/gists/${edited.gistId}`);
+    expect(JSON.parse(String(readmeInit?.body)).files['README.md'].content).toContain(edited.url);
   },
 );
 
@@ -272,7 +508,7 @@ it('recovers a recent save from long history without reading older history pages
   });
   const request = { snapshot: text, target: first, reconcileOnly: true };
   await expect(save(request, author)).resolves.toEqual(saved);
-  expect(upstream).toHaveBeenCalledTimes(4);
+  expect(upstream).toHaveBeenCalledTimes(5);
   expect(upstream).not.toHaveBeenCalledWith(expect.stringContaining('page=2'), expect.anything());
 });
 
@@ -350,6 +586,24 @@ it('recovers the same save after an external writer creates an ordinal collision
   const next = await save({ snapshot: await snapshot('Next edit'), target: recovered }, author);
   expect(next.fileName).toContain('0000000004');
 });
+
+const failNextReadmeWrite = (applied = false) => {
+  const networkFetch = fetch;
+  let fail = true;
+  const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const files = init?.body ? JSON.parse(String(init.body)).files : undefined;
+    const writesReadme = init?.method === 'PATCH' && files?.['README.md'];
+    const shouldFail = fail && writesReadme;
+    if (shouldFail) {
+      fail = false;
+      if (applied) await networkFetch(input, init);
+      throw new Error('The README response timed out.');
+    }
+    return networkFetch(input, init);
+  });
+  vi.stubGlobal('fetch', upstream);
+  return upstream;
+};
 
 const holdDiscoveryReads = () => {
   const release = Promise.withResolvers<void>();

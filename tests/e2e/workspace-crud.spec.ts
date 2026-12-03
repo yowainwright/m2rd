@@ -62,11 +62,11 @@ test('keeps navigation and sidebar reachable with a long title on mobile', async
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('./');
   await expect(page.locator('.react-flow__node-sequenceParticipant')).toHaveCount(5);
-  await renameGraph(
-    page,
-    'A long graph title that must not hide any navigation actions on a narrow screen',
-  );
+  const longTitle =
+    'A long graph title that must not hide any navigation actions on a narrow screen';
+  await renameGraph(page, longTitle);
   const header = page.locator('header');
+  await expectDiagramType(page, 'Sequence');
   const create = await getBounds(header.getByRole('button', { name: /^Change diagram type:/ }));
   const title = await getBounds(header.getByRole('button', { name: 'Rename graph', exact: true }));
   const save = await getBounds(header.getByRole('button', { name: 'Save', exact: true }));
@@ -191,6 +191,7 @@ test('restores version styling and saves the oldest as newest while keeping five
 
   await page.reload();
   await expect(page.locator('.cm-content')).toContainText('Snapshot 6');
+  await expectDiagramType(page, 'Flowchart');
   await page.keyboard.press('Escape');
   await expect(history.getByRole('button', { name: /^v6\b/ })).toHaveAttribute(
     'aria-pressed',
@@ -376,14 +377,17 @@ test('starts new diagrams with default styles and canvas settings', async ({ pag
   await page.goto('./');
   await updateEditor(page);
   await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  await expectDiagramType(page, 'Flowchart');
   await openToolkit(page);
   await setColorInput(page.getByLabel('Fill'), '#ef4444');
   await page.getByRole('combobox', { name: 'Background', exact: true }).click();
   await page.getByRole('option', { name: 'Diagonal v3', exact: true }).click();
   await createNewGraph(page);
   await expect(page.locator('.react-flow__node-sequenceParticipant')).toHaveCount(5);
+  await expectDiagramType(page, 'Sequence');
   await updateEditor(page);
   await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  await expectDiagramType(page, 'Flowchart');
   await openToolkit(page);
 
   await expect(page.getByLabel('Fill')).toHaveValue('#cccccc');
@@ -1098,8 +1102,8 @@ async function expectHeaderActions(page: Page, header: Locator) {
   const actions = header
     .locator('button[aria-label]:not([aria-label^="Change diagram type"])')
     .filter({ has: page.locator('svg') });
-  await expect(actions).toHaveCount(3);
-  expect(await actions.allTextContents()).toEqual(['', '', '']);
+  await expect(actions).toHaveCount(2);
+  expect(await actions.allTextContents()).toEqual(['', '']);
   const classes = await actions.evaluateAll((buttons) => buttons.map((button) => button.className));
   expect(
     classes.every((value) => {
@@ -1111,8 +1115,7 @@ async function expectHeaderActions(page: Page, header: Locator) {
   await expect(header.getByRole('heading', { name: 'm2rd', exact: true })).toBeVisible();
 
   const create = header.getByRole('button', { name: /^Change diagram type:/ });
-  await expect(create).toHaveText('Sequence');
-  await expect(create.locator('svg.lucide-chevron-down')).toBeVisible();
+  await expectDiagramType(page, 'Sequence');
   const sidebarTrigger = header.getByRole('button', { name: 'Toggle Sidebar' });
   await expect(sidebarTrigger).toHaveCSS('width', '28px');
   await expect(sidebarTrigger).toHaveCSS('height', '28px');
@@ -1134,6 +1137,9 @@ async function expectHeaderActions(page: Page, header: Locator) {
 }
 
 async function expectHeaderActionNames(header: Locator) {
+  const exportButton = header.getByRole('button', { name: 'Download', exact: true });
+  await expect(exportButton.locator('svg.lucide-save')).toBeVisible();
+  await expect(exportButton.locator('svg.lucide-download')).toHaveCount(0);
   const names = await header
     .getByRole('button')
     .evaluateAll((buttons) =>
@@ -1145,10 +1151,18 @@ async function expectHeaderActionNames(header: Locator) {
     'Rename graph',
     'Save',
     'Sign in',
-    'Share',
     'Download',
     'Delete',
   ]);
+}
+
+async function expectDiagramType(page: Page, label: string) {
+  const selector = page.getByRole('button', { name: `Change diagram type: ${label}`, exact: true });
+  await expect(selector).toHaveText(label);
+  await expect(selector).toHaveCSS('font-size', '12px');
+  await expect(selector).toHaveCSS('font-weight', '400');
+  await expect(selector.locator('svg.lucide-chevron-down')).toBeVisible();
+  await expect(selector.locator('svg.lucide-plus')).toHaveCount(0);
 }
 
 async function createNewGraph(page: Page) {

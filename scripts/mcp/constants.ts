@@ -1,5 +1,5 @@
 export const SHADCN_IMAGE =
-  'sha256:a8680fb3c6968a2ffa1f2fe6cf4705cecf093001c3bf94bfb712d3d6b668fc6e';
+  'sha256:bd54928d86a8e81d6c848ef0918b5e9bb5b98e16520a9bc49a78b0e91646c206';
 
 export const MCP_CONFIG_PATH = '.agents/mcp/shadcn.json';
 export const SKILL_PATH = '.agents/skills/shadcn-mcp/SKILL.md';

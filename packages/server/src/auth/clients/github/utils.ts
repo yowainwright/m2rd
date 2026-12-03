@@ -64,7 +64,7 @@ export function githubProviderOptions(
         name: 'GitHub account',
         email: `github-${profile.id}@m2rd.invalid`,
         emailVerified: false,
-        image: undefined,
+        image: profile.avatar_url,
       }),
     },
   };

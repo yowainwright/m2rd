@@ -11,11 +11,20 @@ import {
   completeRemoteDraft,
   remoteDrafts,
   readRemoteSnapshot,
-  rememberRemoteSnapshot,
+  listWorkspaceSummaries,
+  cacheRemoteSnapshot,
+  readInitialRecords,
 } from '@/app/graph/repository';
-import type { AccountSnapshotPage, RemoteDraft, SharedSnapshot } from '@/app/types';
+import type {
+  AccountSnapshot,
+  AccountSnapshotPage,
+  RemoteDraft,
+  RemoteSaveResult,
+  SharedSnapshot,
+  WorkspaceSummary,
+} from '@/app/types';
 import { initializeBrowserRenderer, renderGraph } from '@/app/graph/render';
-import { Effect, Semaphore } from 'effect';
+import { Effect, Schema, Semaphore } from 'effect';
 import { applyEdgeChanges, applyNodeChanges } from 'reactflow';
 import {
   applySavedAppearance,
@@ -38,7 +47,11 @@ import type {
   GraphTranslationSettings,
   GraphWorkspace,
 } from '@/app/graph';
-import { DEFAULT_CANVAS_SETTINGS, DEFAULT_SETTINGS } from '@/app/graph/constants';
+import {
+  DEFAULT_CANVAS_SETTINGS,
+  DEFAULT_SETTINGS,
+  GRAPH_WORKSPACE_LIMIT,
+} from '@/app/graph/constants';
 import { exportGif, exportPng, exportSvg, getSvgExportElement } from '@/app/export';
 import { createBrowserLogger } from '@/app/lib/observability';
 import { APP_INITIAL_CONTEXT, GRAPH_SAMPLES } from './constants';
@@ -51,6 +64,16 @@ const browserLogger = createBrowserLogger();
 const renderSemaphore = Semaphore.makeUnsafe(1);
 
 const apiOrigin = process.env.NEXT_PUBLIC_M2RD_API_ORIGIN ?? 'https://m2rd-api.jeffry.in';
+const accountSnapshotsSchema = Schema.Array(
+  Schema.Struct({
+    gistId: Schema.String,
+    revision: Schema.String,
+    url: Schema.String,
+    title: Schema.String,
+    fileName: Schema.String,
+    snapshot: Schema.Unknown,
+  }),
+);
 
 export const authClient = createAuthClient({
   baseURL: apiOrigin,
@@ -60,11 +83,11 @@ export const authClient = createAuthClient({
 
 export const loadInitialWorkspace = () =>
   Effect.tryPromise({
-    try: async (): Promise<LoadedWorkspace> => {
-      const workspaces = await graphRepository.list();
+    try: async (signal): Promise<LoadedWorkspace> => {
+      const workspaces = await listWorkspaceSummaries();
       const [workspace] = workspaces;
-      const records = workspace ? await graphRepository.read(workspace.id) : null;
-      return loadBrowserWorkspace(records, workspaces);
+      const records = workspace ? await readInitialRecords(workspace.id) : null;
+      return loadBrowserWorkspace(records, workspaces, signal);
     },
     catch: storageError,
   });
@@ -78,19 +101,25 @@ export const prepareRemoteDraft = (context: AppContext) =>
     const saveId = crypto.randomUUID();
     const previous =
       context.remote ?? (yield* Effect.tryPromise(() => readRemoteSnapshot(records.workspace.id)));
-    const target = previous ? { gistId: previous.gistId, revision: previous.revision } : undefined;
+    const previousLink = previous
+      ? { gistId: previous.gistId, revision: previous.revision, fileName: previous.fileName }
+      : undefined;
+    const forkedFrom = previous?.forkedFrom ?? previousLink;
     const snapshot = yield* encodeSnapshot({
       records,
       svg,
       saveId,
       ordinal: 1,
-      forkedFrom: previous?.forkedFrom,
+      forkedFrom,
     });
-    const draft = { workspaceId: records.workspace.id, saveId, snapshot, target };
+    const draft = { workspaceId: records.workspace.id, saveId, snapshot };
     return { records, draft, captured: context };
   });
 
-export const submitRemoteDraft = async (draft: RemoteDraft, signal: AbortSignal) => {
+export const submitRemoteDraft = async (
+  draft: RemoteDraft,
+  signal: AbortSignal,
+): Promise<RemoteSaveResult | null> => {
   await remoteDrafts.put({ ...draft, reconcileOnly: true });
   const payload = JSON.stringify({
     snapshot: draft.snapshot,
@@ -142,23 +171,23 @@ export const openWorkspaceSignIn = (context: AppContext, resumeSave: boolean) =>
       current = Object.assign({}, context, acceptRenderedElements(context, rendered));
     }
     yield* saveWorkspace(current);
-    const path = resumeSave && draft ? `/m2rd/?save=${draft.saveId}` : '/m2rd/';
-    window.location.assign(`/m2rd/sign-in/?returnTo=${encodeURIComponent(path)}`);
+    const path = resumeSave && draft ? `/m2rd/?save=${draft.saveId}` : window.location.pathname;
+    yield* Effect.tryPromise({
+      try: () => startGitHubSignIn(path),
+      catch: (cause) => new Error(`GitHub sign-in: ${toErrorMessage(cause)}`, { cause }),
+    });
   });
 
 export const copyRemoteLink = async (snapshot: SharedSnapshot) => {
-  const session = await authClient.getSession();
-  if (!session.data?.user) {
-    const returnTo = encodeURIComponent(window.location.pathname);
-    window.location.assign(`/m2rd/sign-in/?returnTo=${returnTo}`);
-    return;
-  }
   await navigator.clipboard.writeText(snapshot.url);
+  return snapshot;
 };
 
 export const readRemoteAccount = async () => {
   const result = await authClient.getSession();
-  return result.data?.user.id ?? null;
+  const user = result.data?.user;
+  if (!user) return null;
+  return { id: user.id, image: user.image ?? null };
 };
 
 export const listRemoteSnapshots = async (
@@ -166,21 +195,23 @@ export const listRemoteSnapshots = async (
   expectedAccount: string | null,
   signal: AbortSignal,
 ): Promise<AccountSnapshotPage> => {
-  const url = new URL('/api/snapshots', apiOrigin);
-  const continuation = requestedPage > 1 && expectedAccount;
-  if (continuation) {
-    url.searchParams.set('page', String(requestedPage));
-    url.searchParams.set('account', expectedAccount);
-  }
-  const response = await fetch(url, { credentials: 'include', signal });
-  if (response.status === 401) return { accountId: null, snapshots: [], page: 1, nextPage: null };
-  if (!response.ok) throw new Error('Saved graphs are unavailable.');
-  const accountId = response.headers.get('M2rd-Account-Id');
-  if (!accountId) throw new Error('Could not identify the account for these saved graphs.');
-  const page = expectedAccount === accountId ? requestedPage : 1;
-  const snapshots = await response.json();
-  const nextPage = response.headers.has('Link') ? page + 1 : null;
-  return { accountId, snapshots, page, nextPage };
+  signal.throwIfAborted();
+  const local = await listWorkspaceSummaries();
+  const full = local.length >= GRAPH_WORKSPACE_LIMIT;
+  if (full)
+    return {
+      accountId: expectedAccount,
+      snapshots: [],
+      page: requestedPage,
+      nextPage: null,
+      workspaces: [],
+      error: null,
+    };
+  const page = await readRemoteSnapshotPage(requestedPage, expectedAccount, signal, local);
+  const imported = await importSnapshotPage(page.snapshots, signal);
+  const error = imported.error ?? page.error;
+  const nextPage = error ? page.page : page.nextPage;
+  return Object.assign({}, page, imported, { nextPage, error });
 };
 
 export const loadWorkspace = (request: WorkspaceRequest | null) =>
@@ -330,9 +361,11 @@ export const acceptSavedWorkspace = (context: AppContext, records: GraphRecords)
   return { input, translation, workspace, workspaces, versions: records.versions };
 };
 
-export const rememberWorkspace = (workspaces: GraphWorkspace[], workspace: GraphWorkspace) => {
+export const rememberWorkspace = (workspaces: WorkspaceSummary[], workspace: GraphWorkspace) => {
+  const previous = workspaces.find((item) => item.id === workspace.id);
+  const current = Object.assign({}, previous, workspace);
   const otherWorkspaces = workspaces.filter((item) => item.id !== workspace.id);
-  return [workspace].concat(otherWorkspaces);
+  return [current].concat(otherWorkspaces);
 };
 
 export const isCurrentDraft = (context: AppContext, draft: AppContext) => {
@@ -467,9 +500,108 @@ export const getSaveLabel = (snapshot: { hasTag: (tag: string) => boolean }) => 
   return 'Save';
 };
 
+const readRemoteSnapshotPage = async (
+  requestedPage: number,
+  expectedAccount: string | null,
+  signal: AbortSignal,
+  local: WorkspaceSummary[],
+): Promise<AccountSnapshotPage> => {
+  const url = new URL('/api/snapshots', apiOrigin);
+  url.searchParams.set('import', String(Math.min(20, GRAPH_WORKSPACE_LIMIT - local.length)));
+  local.forEach((workspace) => {
+    if (workspace.shared) url.searchParams.append('cached', workspace.shared.gistId);
+  });
+  const continuation = requestedPage > 1 && expectedAccount;
+  if (continuation) {
+    url.searchParams.set('page', String(requestedPage));
+    url.searchParams.set('account', expectedAccount);
+  }
+  const response = await fetch(url, { credentials: 'include', signal });
+  if (response.status === 401)
+    return { accountId: null, snapshots: [], page: 1, nextPage: null, workspaces: [], error: null };
+  if (!response.ok) throw new Error('Saved graphs are unavailable.');
+  const accountId = response.headers.get('M2rd-Account-Id');
+  if (!accountId) throw new Error('Could not identify the account for these saved graphs.');
+  const page = expectedAccount === accountId ? requestedPage : 1;
+  const payload = await response.json();
+  const decoded = await Effect.runPromise(
+    Schema.decodeUnknownEffect(accountSnapshotsSchema)(payload),
+  );
+  const snapshots = decoded.map((snapshot) => {
+    const url = formatSnapshotLink(snapshot);
+    return Object.assign({}, snapshot, { url });
+  });
+  const nextPage = response.headers.has('Link') ? page + 1 : null;
+  const error = response.headers.get('M2rd-Snapshot-Error');
+  return { accountId, snapshots, page, nextPage, workspaces: [], error };
+};
+
+const importSnapshotPage = async (snapshots: AccountSnapshot[], signal: AbortSignal) => {
+  const initial = await listWorkspaceSummaries();
+  const cachedGists = new Set(initial.map((workspace) => workspace.shared?.gistId));
+  let error: string | null = null;
+  for (const snapshot of snapshots) {
+    signal.throwIfAborted();
+    const local = await graphRepository.list();
+    if (local.length >= GRAPH_WORKSPACE_LIMIT) break;
+    const cached = cachedGists.has(snapshot.gistId);
+    if (cached) continue;
+    try {
+      const imported = await importListedSnapshot(snapshot, signal);
+      if (imported) {
+        cachedGists.add(snapshot.gistId);
+      }
+    } catch (cause) {
+      signal.throwIfAborted();
+      error = toErrorMessage(cause);
+    }
+  }
+  return { workspaces: await listWorkspaceSummaries(), error };
+};
+
+const importListedSnapshot = async (link: AccountSnapshot, signal: AbortSignal) => {
+  const { gistId, revision, fileName } = link;
+  const snapshot = await Effect.runPromise(decodeSnapshot(JSON.stringify(link.snapshot)));
+  const url = formatSnapshotLink(link);
+  const shared = { gistId, revision, url, fileName, forkedFrom: snapshot.forkedFrom };
+  const records = await cacheRemoteSnapshot(snapshot, shared, signal, GRAPH_WORKSPACE_LIMIT);
+  if (!records) return null;
+  return Object.assign({}, records.workspace, { shared: { gistId, revision } });
+};
+
+const startGitHubSignIn = async (fallback: string) => {
+  const params = new URLSearchParams(window.location.search);
+  const path = getSafeSignInReturn(params.get('returnTo') ?? fallback);
+  const callbackURL = window.location.origin + path;
+  const errorCallbackURL = window.location.origin + signInCancelPath(path);
+  const result = await authClient.signIn.social({
+    provider: 'github',
+    callbackURL,
+    errorCallbackURL,
+    disableRedirect: true,
+  });
+  const message = result.error?.message ?? 'GitHub sign-in could not be started.';
+  if (result.error) throw new Error(message);
+  if (!result.data?.url) throw new Error('GitHub did not return a sign-in URL.');
+  window.location.assign(result.data.url);
+};
+
+const signInCancelPath = (path: string) => {
+  if (!path.includes('?save=')) return path;
+  return `${path}&cancel=1`;
+};
+
+const getSafeSignInReturn = (path: string) => {
+  const appReturn = /^\/m2rd\/(?:\?save=[a-f0-9-]{36})?$/i.test(path);
+  const snapshotReturn = /^\/m2rd\/[a-f0-9]+-[a-f0-9]{40}$/i.test(path);
+  const allowedPath = appReturn || snapshotReturn;
+  return allowedPath ? path : '/m2rd/';
+};
+
 const loadBrowserWorkspace = async (
   records: GraphRecords | null,
-  workspaces: GraphWorkspace[],
+  workspaces: WorkspaceSummary[],
+  signal: AbortSignal,
 ): Promise<LoadedWorkspace> => {
   const params = new URLSearchParams(window.location.search);
   const pendingId = params.get('save');
@@ -485,8 +617,10 @@ const loadBrowserWorkspace = async (
   const frozen = parseSnapshotLink(window.location.pathname);
   if (frozen) {
     try {
-      return await openSnapshot(frozen, workspaces);
+      return await openSnapshot(frozen, workspaces, signal);
     } catch (cause) {
+      signal.throwIfAborted();
+      window.history.replaceState(null, '', '/m2rd/');
       return { records, workspaces, sharedError: toErrorMessage(cause) };
     }
   }
@@ -504,19 +638,14 @@ const readStoredWorkspace = async (records: GraphRecords) => {
 
 const openSnapshot = async (
   link: NonNullable<ReturnType<typeof parseSnapshotLink>>,
-  workspaces: GraphWorkspace[],
+  workspaces: WorkspaceSummary[],
+  signal: AbortSignal,
 ) => {
   const { gistId, revision } = link;
-  const response = await fetch(`${apiOrigin}/api/snapshots/${gistId}/${revision}`);
+  const response = await fetch(`${apiOrigin}/api/snapshots/${gistId}/${revision}`, { signal });
   if (!response.ok) throw new Error('This saved graph is unavailable.');
   const payload = await response.json();
   const snapshot = await Effect.runPromise(decodeSnapshot(JSON.stringify(payload.snapshot)));
-  const { workspace, input, translation } = snapshot.records;
-  const records = await graphRepository.create({
-    workspace: { name: workspace.name },
-    input,
-    translation,
-  });
   const url = formatSnapshotLink(link);
   const shared = {
     ...link,
@@ -525,9 +654,12 @@ const openSnapshot = async (
     svg: snapshot.svg.text,
     forkedFrom: snapshot.forkedFrom,
   };
-  await rememberRemoteSnapshot(records.workspace.id, shared);
-  window.history.replaceState(null, '', '/m2rd/');
-  return { records, workspaces: rememberWorkspace(workspaces, records.workspace), shared };
+  const records = await cacheRemoteSnapshot(snapshot, shared, signal);
+  if (!records) throw new Error('This saved graph could not be imported.');
+  const summary = Object.assign({}, records.workspace, { shared: link });
+  const cached = workspaces.some((workspace) => workspace.id === records.workspace.id);
+  const listed = cached ? workspaces : rememberWorkspace(workspaces, summary);
+  return { records, workspaces: listed, shared };
 };
 
 const acceptRemoteResult = async (saved: SharedSnapshot, draft: RemoteDraft) => {
@@ -537,9 +669,9 @@ const acceptRemoteResult = async (saved: SharedSnapshot, draft: RemoteDraft) => 
     svg: snapshot.svg.text,
     forkedFrom: saved.forkedFrom ?? snapshot.forkedFrom,
   };
-  await completeRemoteDraft(draft, shared);
+  const workspace = await completeRemoteDraft(draft, shared, snapshot.records);
   window.history.replaceState(null, '', window.location.pathname);
-  return shared;
+  return { shared, workspace };
 };
 
 const storageError = (cause: unknown) => {

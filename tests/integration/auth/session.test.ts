@@ -13,14 +13,16 @@ afterAll(async () => {
   await fixture?.close();
 });
 
-it('links repeated GitHub logins and persists neither real profile fields nor session fingerprint fields', async () => {
+it('links GitHub logins, keeps the avatar, and omits real identity and session fingerprint fields', async () => {
   const first = await signInFixture(fixture);
   const second = await signInFixture(fixture);
   expect(first).not.toBe(second);
   const users = fixture.database
     .prepare("SELECT name, email, image FROM user WHERE email = 'github-81@m2rd.invalid'")
     .all();
-  expect(users).toEqual([{ name: 'GitHub account', email: 'github-81@m2rd.invalid', image: null }]);
+  expect(users).toEqual([
+    { name: 'GitHub account', email: 'github-81@m2rd.invalid', image: 'https://example.com/photo' },
+  ]);
   const accounts = fixture.database
     .prepare("SELECT accountId, accessToken FROM account WHERE accountId = '81'")
     .all();

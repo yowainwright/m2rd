@@ -145,10 +145,7 @@ export const issueFixtureToken = async (
   return exchangeFixtureCode(fixture.origin, grant);
 };
 
-export const postFixtureToken = (origin: string, body: URLSearchParams) =>
-  fetch(origin + '/api/auth/oauth2/token', { method: 'POST', body });
-
-const exchangeFixtureCode = async (
+export const exchangeFixtureCode = async (
   origin: string,
   {
     code,
@@ -172,7 +169,10 @@ const exchangeFixtureCode = async (
   return { ...tokens, clientId };
 };
 
-const authorizeParameters = (clientId: string, redirect: string, resource: string) => {
+export const postFixtureToken = (origin: string, body: URLSearchParams) =>
+  fetch(origin + '/api/auth/oauth2/token', { method: 'POST', body });
+
+export const authorizeParameters = (clientId: string, redirect: string, resource: string) => {
   const codeVerifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(codeVerifier).digest('base64url');
   const params = new URLSearchParams({

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Download } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { AppContext } from '@/app';
 import {
   APP_INITIAL_CONTEXT,
@@ -184,7 +184,7 @@ function ExportMenuTrigger({ canExport }: Pick<ExportMenuProps, 'canExport'>) {
               type="button"
               variant="ghost"
             >
-              <Download aria-hidden="true" className="size-4" />
+              <Save aria-hidden="true" className="size-4" />
             </Button>
           </DropdownMenuTrigger>
         </span>

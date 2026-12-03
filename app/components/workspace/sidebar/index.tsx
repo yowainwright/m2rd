@@ -1,10 +1,11 @@
 'use client';
 
+import { useEffect, useRef, type RefObject } from 'react';
 import { cn } from '@/app/lib/utils';
 import { ChevronRight, FileX, Workflow, X } from 'lucide-react';
 import { formatSnapshotLink } from '@/app/graph/snapshot';
 import { getWorkspaceLabel } from '@/app/graph';
-import type { GraphWorkspace } from '@/app/graph';
+import type { WorkspaceSummary } from '@/app/types';
 import { Button } from '@/app/components/ui/button';
 import {
   Empty,
@@ -25,6 +26,8 @@ import {
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
+  SidebarMenuAction,
+  SidebarMenuSkeleton,
   SidebarMenuItem,
   useSidebar,
 } from '@/app/components/ui/sidebar';
@@ -43,7 +46,7 @@ import {
 } from './constants';
 
 type WorkspaceRowProps = {
-  workspace: GraphWorkspace;
+  workspace: WorkspaceSummary;
   navigation: ReturnType<typeof useWorkspaceNavigation>;
 };
 
@@ -52,80 +55,34 @@ export function WorkspaceSidebar() {
     <Sidebar>
       <WorkspaceSidebarHeader />
       <WorkspaceList />
-      <RemoteGraphs />
       <WorkspaceCredits />
     </Sidebar>
   );
 }
 
-function RemoteGraphs() {
-  const { send } = AppContext.useActorRef();
-  const account = AppContext.useSelector((state) => state.context.remoteAccount);
-  const nextPage = AppContext.useSelector((state) => state.context.nextSnapshotPage);
-  const listLabel = nextPage ? 'Load more GitHub snapshots' : 'Find my GitHub snapshots';
-  const current = AppContext.useSelector((state) => state.context.remote);
-  const original = current?.forkedFrom;
-  const originalUrl = original ? formatSnapshotLink(original) : null;
-  const visible = account || current;
-  if (!visible) return null;
-  return (
-    <SidebarGroup>
-      <SidebarGroupLabel>GitHub snapshots</SidebarGroupLabel>
-      <SidebarMenu>
-        {current && (
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild>
-              <a href={current.url}>Open saved snapshot</a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )}
-        {originalUrl && (
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild>
-              <a href={originalUrl}>Forked from original</a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )}
-        {account && (
-          <SidebarMenuItem>
-            <SidebarMenuButton onClick={() => send({ type: 'remote.list' })}>
-              {listLabel}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )}
-        <AccountSnapshotLinks />
-      </SidebarMenu>
-    </SidebarGroup>
-  );
-}
-
-function AccountSnapshotLinks() {
-  const snapshots = AppContext.useSelector((state) => state.context.accountSnapshots);
-  return snapshots.map((snapshot) => (
-    <SidebarMenuItem key={snapshot.url}>
-      <SidebarMenuButton asChild>
-        <a href={snapshot.url}>{snapshot.title}</a>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  ));
-}
-
 function WorkspaceList() {
+  const root = useRef<HTMLDivElement>(null);
   const workspaces = AppContext.useSelector((state) => state.context.workspaces);
   const navigation = useWorkspaceNavigation();
   const items = workspaces.map((workspace) => (
     <WorkspaceRow key={workspace.id} workspace={workspace} navigation={navigation} />
   ));
   const isEmpty = workspaces.length === 0;
-  const graphList = isEmpty ? <WorkspaceEmptyState /> : <SidebarMenu>{items}</SidebarMenu>;
+  const empty = isEmpty ? <WorkspaceEmptyState /> : null;
   return (
     <SidebarContent className="overflow-hidden">
       <SidebarGroup className="min-h-0 flex-1">
         <SidebarGroupLabel asChild>
           <h2>Saved graphs</h2>
         </SidebarGroupLabel>
-        <SidebarGroupContent className="min-h-0 flex-1 overflow-y-auto">
-          <nav aria-label="Saved graphs">{graphList}</nav>
+        <SidebarGroupContent ref={root} className="min-h-0 flex-1 overflow-y-auto">
+          <nav aria-label="Saved graphs">
+            {empty}
+            <SidebarMenu>
+              {items}
+              <WorkspacePagination root={root} />
+            </SidebarMenu>
+          </nav>
         </SidebarGroupContent>
       </SidebarGroup>
     </SidebarContent>
@@ -133,29 +90,123 @@ function WorkspaceList() {
 }
 
 function WorkspaceRow({ workspace, navigation }: WorkspaceRowProps) {
+  const control = workspace.shared ? (
+    <SharedWorkspaceControl workspace={workspace} navigation={navigation} />
+  ) : (
+    <LocalWorkspaceControl workspace={workspace} navigation={navigation} />
+  );
+  return (
+    <SidebarMenuItem>
+      {control}
+      <WorkspaceVersionHistory workspace={workspace} navigation={navigation} />
+    </SidebarMenuItem>
+  );
+}
+
+function SharedWorkspaceControl({ workspace, navigation }: WorkspaceRowProps) {
+  const { activeId, disabled, handleWorkspaceClick } = navigation;
+  const label = getWorkspaceLabel(workspace);
+  const isActive = workspace.id === activeId;
+  const sharedUrl = workspace.shared ? formatSnapshotLink(workspace.shared) : undefined;
+  const href = disabled ? undefined : sharedUrl;
+  const toggle = () => handleWorkspaceClick(workspace.id);
+  const action = isActive ? (
+    <SidebarMenuAction
+      disabled={disabled}
+      aria-label="Toggle local version history"
+      onClick={toggle}
+    >
+      <ChevronRight aria-hidden="true" />
+    </SidebarMenuAction>
+  ) : null;
+  return (
+    <>
+      <SidebarMenuButton asChild isActive={isActive} title={label}>
+        <a href={href} aria-disabled={disabled}>
+          <Workflow aria-hidden="true" />
+          <span>{label}</span>
+        </a>
+      </SidebarMenuButton>
+      {action}
+    </>
+  );
+}
+
+function LocalWorkspaceControl({ workspace, navigation }: WorkspaceRowProps) {
   const { activeId, disabled, versionHistoryOpen, handleWorkspaceClick } = navigation;
   const label = getWorkspaceLabel(workspace);
   const isActive = workspace.id === activeId;
   return (
-    <SidebarMenuItem key={workspace.id}>
-      <SidebarMenuButton
-        aria-expanded={isActive ? versionHistoryOpen : false}
-        disabled={disabled}
-        isActive={isActive}
-        onClick={() => handleWorkspaceClick(workspace.id)}
-        title={label}
-        type="button"
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('transition-transform', isActive && versionHistoryOpen && 'rotate-90')}
-        />
-        <Workflow aria-hidden="true" />
-        <span>{label}</span>
-      </SidebarMenuButton>
-      <WorkspaceVersionHistory workspace={workspace} navigation={navigation} />
+    <SidebarMenuButton
+      aria-expanded={isActive ? versionHistoryOpen : false}
+      disabled={disabled}
+      isActive={isActive}
+      onClick={() => handleWorkspaceClick(workspace.id)}
+      title={label}
+      type="button"
+    >
+      <ChevronRight
+        aria-hidden="true"
+        className={cn('transition-transform', isActive && versionHistoryOpen && 'rotate-90')}
+      />
+      <Workflow aria-hidden="true" />
+      <span>{label}</span>
+    </SidebarMenuButton>
+  );
+}
+
+function WorkspacePagination({ root }: { root: RefObject<HTMLDivElement | null> }) {
+  const target = useRef<HTMLLIElement>(null);
+  const loading = AppContext.useSelector((state) => state.hasTag('listingSnapshots'));
+  const error = AppContext.useSelector((state) => state.context.catalogError);
+  const canLoad = AppContext.useSelector((state) => state.can({ type: 'remote.list' }));
+  const indicator = loading ? (
+    <div role="status" aria-label="Loading saved diagrams">
+      <SidebarMenuSkeleton showIcon />
+    </div>
+  ) : (
+    <SidebarMenuSkeleton showIcon className="invisible" aria-hidden="true" />
+  );
+  const hasMore = loading || canLoad;
+  const progress = hasMore ? indicator : null;
+  const failure = error ? <EmptyDescription role="alert">{error}</EmptyDescription> : null;
+  useWorkspaceEndObserver(root, target);
+  return (
+    <SidebarMenuItem ref={target}>
+      {failure}
+      {progress}
     </SidebarMenuItem>
   );
+}
+
+function useWorkspaceEndObserver(
+  root: RefObject<HTMLDivElement | null>,
+  target: RefObject<HTMLLIElement | null>,
+) {
+  const actor = AppContext.useActorRef();
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const element = target.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some(
+          (entry) => entry.isIntersecting && entry.intersectionRatio === 1,
+        );
+        const scrolled = (root.current?.scrollTop ?? 0) > 0;
+        const reachedEnd = visible && scrolled;
+        if (!reachedEnd) return;
+        const snapshot = actor.getSnapshot();
+        const hasFirstBatch = snapshot.context.workspaces.length >= 20;
+        if (!hasFirstBatch) return;
+        const canLoad = snapshot.can({ type: 'remote.list' });
+        if (canLoad) actor.send({ type: 'remote.list' });
+      },
+      { root: root.current, threshold: 1 },
+    );
+    observer.observe(element);
+    return observer.disconnect.bind(observer);
+  }, [actor, root, target]);
 }
 
 function WorkspaceVersionHistory({ workspace, navigation }: WorkspaceRowProps) {
