@@ -128,7 +128,9 @@ function packageManifest() {
 
 function pack(directory: string) {
   const result = execFileSync('npm', npmArgs, { cwd: directory, encoding: 'utf8' });
-  const [artifact] = JSON.parse(result);
+  const artifacts = JSON.parse(result);
+  const { name } = require('./package.json');
+  const artifact = artifacts[0] ?? artifacts[name];
   const path = join(temporary, artifact.filename);
   const summary = { path, bytes: artifact.size, unpackedBytes: artifact.unpackedSize };
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
