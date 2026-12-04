@@ -570,11 +570,8 @@ function matchesSnapshotPage(target: URL, expected: URL) {
 }
 
 const replaceMermaid = async (page: Page, label: string) => {
-  const editor = page.locator('.cm-content');
   const source = `flowchart LR\nA[${label}] --> B[End]`;
-  await editor.focus();
-  await page.keyboard.press('ControlOrMeta+A');
-  await page.keyboard.insertText(source);
+  await page.locator('.cm-content').fill(source);
   await expect(page.locator('.react-flow__node').filter({ hasText: label })).toHaveCount(1);
 };
 
