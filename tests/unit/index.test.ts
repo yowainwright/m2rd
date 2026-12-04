@@ -355,6 +355,38 @@ it('reports export failures and returns the export branch to idle', async () => 
   expect(actor.getSnapshot().matches({ exporting: 'idle' })).toBe(true);
 });
 
+it('restores a shared startup layout while retaining its pending save and load error', async () => {
+  const shared = {
+    gistId: 'ab',
+    revision: 'a'.repeat(40),
+    fileName: 'snapshot',
+    url: 'https://example.com',
+  };
+  const pending = { saveId: 'pending', workspaceId: 'saved', snapshot: '{}', reconcileOnly: true };
+  const node = { id: 'saved-node', data: { label: 'Saved' }, position: { x: 93, y: 42 } };
+  const translation = { ...records.translation, elements: { nodes: [node], edges: [] } };
+  const loaded = {
+    records: { ...records, translation },
+    workspaces: [records.workspace],
+    shared,
+    pending,
+    sharedError: 'A shared graph could not be loaded.',
+  };
+  const actor = startActor({
+    initialize: fromPromise<LoadedWorkspace>(() => Promise.resolve(loaded)),
+  });
+  await waitUntilReady(actor);
+  const { context } = actor.getSnapshot();
+  expect(context.input).toEqual(records.input);
+  expect(context.translation.elements.nodes[0].position).toEqual({ x: 93, y: 42 });
+  expect(context.workspaces).toEqual([records.workspace]);
+  expect(context.remote).toEqual(shared);
+  expect(context.remoteDraft).toEqual(pending);
+  expect(context.remoteError).toBe(loaded.sharedError);
+  expect(context.operationError).toBe(loaded.sharedError);
+  expect(context.errorDialogDismissed).toBe(false);
+});
+
 it('restores persisted sharing metadata and the same pending save after switching workspaces', async () => {
   const saved = await graphRepository.create(records);
   const saveId = crypto.randomUUID();
@@ -370,10 +402,16 @@ it('restores persisted sharing metadata and the same pending save after switchin
   try {
     const actor = startActor();
     await waitUntilReady(actor);
+    actor.send({ type: 'viewport.update', viewport: { x: 10, y: 20, zoom: 1 } });
+    actor.send({ type: 'viewport.update', viewport: { x: 30, y: 40, zoom: 2 } });
+    actor.send({ type: 'viewport.back' });
+    expect(actor.getSnapshot().context.viewportForwardHistory).toHaveLength(1);
     actor.send({ type: 'workspace.load', request: { workspaceId: saved.workspace.id } });
     await waitUntilReady(actor);
     expect(actor.getSnapshot().context.remoteDraft).toEqual(draft);
     expect(actor.getSnapshot().context.remote).toEqual(shared);
+    expect(actor.getSnapshot().context.viewportHistory).toEqual([]);
+    expect(actor.getSnapshot().context.viewportForwardHistory).toEqual([]);
     actor.send({ type: 'workspace.create' });
     await waitUntilReady(actor);
     expect(actor.getSnapshot().context.remoteDraft).toBeNull();

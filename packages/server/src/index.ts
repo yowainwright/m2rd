@@ -20,6 +20,7 @@ import {
   discoverSnapshots,
   GistError,
   prepareSave,
+  saveSchema,
   saveSnapshot,
 } from './auth/clients/github';
 import { getGitHubAccess } from './auth/clients/github/utils';
@@ -43,20 +44,6 @@ const pageNumber = z.coerce.number().int().min(1).max(2_147_483_647);
 const importOptions = z.object({
   limit: z.coerce.number().int().min(1).max(20),
   cached: z.array(z.string().regex(/^[a-f0-9]+$/i)).max(100),
-});
-const saveSchema = z.strictObject({
-  snapshot: z.string(),
-  reconcileOnly: z.boolean().optional(),
-  target: z
-    .strictObject({
-      gistId: z.string().regex(/^[a-f0-9]+$/i),
-      revision: z.string().regex(/^[a-f0-9]{40}$/i),
-    })
-    .optional(),
-  forkId: z
-    .string()
-    .regex(/^[a-f0-9]+$/i)
-    .optional(),
 });
 const protocols = [
   'MCP-Protocol-Version',
