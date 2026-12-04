@@ -325,21 +325,6 @@ const documentSetup = layoutSetup.extend({
         nextSnapshotPage: result.nextPage,
       };
     }),
-    restoreInitialWorkspace: assign(
-      ({ context }, { records, workspaces, shared, pending, sharedError }: LoadedWorkspace) => {
-        if (!records) return { workspaces, viewportHistory: [], viewportForwardHistory: [] };
-        return Object.assign({}, restoreWorkspace(context, records), {
-          remote: shared ?? null,
-          remoteDraft: pending ?? null,
-          remoteError: sharedError ?? null,
-          operationError: sharedError ?? null,
-          errorDialogDismissed: !sharedError,
-          workspaces,
-          viewportHistory: [],
-          viewportForwardHistory: [],
-        });
-      },
-    ),
     acceptInitialWorkspaces: assign((_, output: LoadedWorkspace) => ({
       workspaces: output.workspaces,
       remoteError: output.sharedError ?? null,

@@ -40,6 +40,17 @@ const ganttNode = {
   data: { kind: 'gantt-task', status: 'done', style: {}, parts: [{ text: 'Build' }] },
 };
 
+test.each(['state-node', 'class-node', 'er-node', 'gantt-task', 'gantt-frame'])(
+  'reads saved %s appearance from its data instead of outer geometry styles',
+  (kind) => {
+    const data = { kind, style: { backgroundColor: '#123456', color: '#654321' } };
+    const style = { backgroundColor: '#abcdef', color: '#fedcba' };
+    const node = { id: 'native', data, style, position: { x: 0, y: 0 } };
+    expect(getNodeFillValue(node, DEFAULT_SETTINGS)).toBe('#123456');
+    expect(getNodeTextValue(node, DEFAULT_SETTINGS)).toBe('#654321');
+  },
+);
+
 test.each([false, true])('Gantt keeps fresh dates and geometry with resetLayout=%s', (reset) => {
   const saved = Object.assign({}, ganttNode, {
     selected: true,

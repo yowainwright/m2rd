@@ -186,7 +186,8 @@ const DOCUMENT = appSetup.createStateConfig({
             guard: { type: 'initialWorkspaceNeedsRender', params: getActorOutput },
             target: 'active.rendering',
             actions: [
-              { type: 'restoreInitialWorkspace', params: getActorOutput },
+              { type: 'restoreWorkspace', params: getActorOutput },
+              { type: 'acceptInitialWorkspaces', params: getActorOutput },
               { type: 'resumeRemoteDraft', params: getActorOutput },
             ],
           },
@@ -194,7 +195,8 @@ const DOCUMENT = appSetup.createStateConfig({
             guard: { type: 'hasInitialWorkspace', params: getActorOutput },
             target: 'active.ready',
             actions: [
-              { type: 'restoreInitialWorkspace', params: getActorOutput },
+              { type: 'restoreWorkspace', params: getActorOutput },
+              { type: 'acceptInitialWorkspaces', params: getActorOutput },
               { type: 'resumeRemoteDraft', params: getActorOutput },
             ],
           },

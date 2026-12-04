@@ -28,6 +28,7 @@ import type {
 } from './types';
 
 const SEQUENCE_MESSAGE_KIND = 'sequence-message';
+const NATIVE_NODE_KINDS = ['state-node', 'class-node', 'er-node', 'gantt-task', 'gantt-frame'];
 
 const SEQUENCE_NODE_KINDS = new Set([
   'sequence-action',
@@ -754,9 +755,7 @@ const hydrateElementSettings = (
 
 const applyNodeStyle = (node: Node, style: CSSProperties | undefined) => {
   if (node.data?.kind === 'gantt-frame') return node;
-  const hasNativeSurface = ['state-node', 'class-node', 'er-node', 'gantt-task'].includes(
-    node.data?.kind,
-  );
+  const hasNativeSurface = NATIVE_NODE_KINDS.includes(node.data?.kind);
   if (hasNativeSurface) {
     const data = Object.assign({}, node.data, { style: style || {} });
     return Object.assign({}, node, { data });
@@ -774,11 +773,8 @@ const applyNodeStyle = (node: Node, style: CSSProperties | undefined) => {
 
 const getNodeAppearanceStyle = (node: Node | undefined) => {
   if (!node) return undefined;
-  if (node.data?.kind === 'state-node') return node.data.style;
-  if (node.data?.kind === 'class-node') return node.data.style;
-  if (node.data?.kind === 'er-node') return node.data.style;
-  if (node.data?.kind === 'gantt-task') return node.data.style;
-  if (node.data?.kind === 'gantt-frame') return node.data.style;
+  const hasNativeSurface = NATIVE_NODE_KINDS.includes(node.data?.kind);
+  if (hasNativeSurface) return node.data.style;
   if (!SEQUENCE_NODE_KINDS.has(node.data?.kind)) return node.style;
   const savedStyle = node.data.style || {};
   if (node.data.styleVersion === 1) return savedStyle;

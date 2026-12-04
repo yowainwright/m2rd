@@ -59,6 +59,13 @@ const listSchema = z.array(gistSchema);
 const schemaWindow = new JSDOM().window;
 const maxSaveReads = 32;
 
+export const saveSchema = z.strictObject({
+  snapshot: z.string(),
+  reconcileOnly: z.boolean().optional(),
+  target: z.strictObject({ gistId: hex, revision }).optional(),
+  forkId: hex.optional(),
+});
+
 export const createPublicSnapshotReader = () => {
   const read = createCachedSnapshotReader(loadRevision, { perHour: 48, perPeer: 12 });
   return (gistId: string, revision: string, peer: string, signal: AbortSignal) => {

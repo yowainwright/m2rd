@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { JSDOM } from 'jsdom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/app/graph/constants';
 import { encodeSnapshot, formatSnapshotLink, getSnapshotFileName } from '@/app/graph/snapshot';
 import {
@@ -26,6 +26,40 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it('preserves optional save controls and readonly target identity', () => {
+  expectTypeOf<Pick<SaveRequest, keyof SaveRequest>>().toEqualTypeOf<{
+    snapshot: string;
+    target?: { readonly gistId: string; readonly revision: string };
+    forkId?: string;
+    reconcileOnly?: boolean;
+  }>();
+});
+
+it.each([
+  { snapshot: '{}', extra: true },
+  { snapshot: '{}', target: { gistId: 'ab', revision: 'a'.repeat(40), extra: true } },
+  { snapshot: '{}', target: { gistId: 'ab', revision: 'invalid' } },
+  { snapshot: '{}', forkId: '../foreign' },
+])('rejects an invalid authenticated save before writing a Gist: %j', async (body) => {
+  const fixture = await startAuthFixture();
+  vi.stubGlobal('fetch', githubFixtureFetch(fetch));
+  try {
+    const cookie = await signInFixture(fixture);
+    const headers = { cookie, Origin: fixture.frontendOrigin, 'Content-Type': 'application/json' };
+    const payload = { ...body, snapshot: await snapshot('Rejected save') };
+    const response = await fetch(fixture.origin + '/api/snapshots', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    expect(response.status).toBe(400);
+    const gists = await fetch('https://api.github.com/gists');
+    expect(await gists.json()).toEqual([]);
+  } finally {
+    await fixture.close();
+  }
 });
 
 it('creates separate secret snapshots and lists their original README links after metadata revisions', async () => {

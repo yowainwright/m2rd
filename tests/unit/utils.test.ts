@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, expectTypeOf, test } from 'vitest';
+import type { AccountSnapshot } from '@/app/types';
 import { APP_INITIAL_CONTEXT, DEFAULT_SOURCE } from '@/app/constants';
 import { DEFAULT_CANVAS_SETTINGS, DEFAULT_SETTINGS } from '@/app/graph/constants';
 import {
@@ -25,6 +26,17 @@ const sequenceSvg = `<svg viewBox="0 0 450 306">
   </g>
   <g data-et="note" data-id="n0"><rect class="note" x="300" y="100" width="100" height="40" /><text class="noteText">Note</text></g>
 </svg>`;
+
+test('preserves readonly catalog identity and writable imported snapshot fields', () => {
+  expectTypeOf<Pick<AccountSnapshot, keyof AccountSnapshot>>().toEqualTypeOf<{
+    readonly gistId: string;
+    readonly revision: string;
+    url: string;
+    title: string;
+    fileName: string;
+    snapshot: unknown;
+  }>();
+});
 
 test('allows Gantt selection and measurements while rejecting schedule mutations', () => {
   const task = { id: 'task', data: { kind: 'gantt-task' }, position: { x: 50, y: 20 } };
@@ -152,6 +164,13 @@ describe('accepting sequence renders', () => {
 });
 
 describe('saved sequence upgrades', () => {
+  test('ignores legacy-shaped nonparticipants in a current sequence', () => {
+    const elements = createElements();
+    const note = { id: 'note', data: { kind: 'sequence-note' }, position: { x: 0, y: 0 } };
+    const nodes = [note, ...elements.nodes];
+    expect(shouldRerenderWorkspace(createRecords({ nodes, edges: elements.edges }))).toBe(false);
+  });
+
   test.each([{ handles: undefined }, { styleVersion: undefined }])(
     'requests a fresh layout for legacy participant data %j',
     (legacyData) => {
