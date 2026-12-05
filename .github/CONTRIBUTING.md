@@ -9,6 +9,9 @@ Thanks for your interest in contributing to m2rd.
 3. Install dependencies: `pnpm install --frozen-lockfile`
 4. Install local hooks: `pnpm run lint/setup`
 
+The pre-push hook runs `deps:security` and `deps:audit`. Both require network
+access; a failed check blocks the push.
+
 ## Development Workflow
 
 1. Create a feature branch: `git checkout -b feature/your-feature`

@@ -125,7 +125,7 @@ lint_shell() {
 	repo_root=${1:?repository root is required}
 	hooks_dir=${2:?hooks directory is required}
 	shfmt -d "$repo_root/scripts/setup.sh"
-	shellcheck -x -S warning "$repo_root/scripts/setup.sh" "$hooks_dir/pre-commit" "$hooks_dir/post-merge"
+	shellcheck -x -S warning "$repo_root/scripts/setup.sh" "$hooks_dir/pre-commit" "$hooks_dir/pre-push" "$hooks_dir/post-merge"
 	shellcheck-legibility check --config "$repo_root/scripts/.shellcheck-legibility.toml" "$repo_root/scripts/setup.sh"
 }
 
@@ -134,8 +134,9 @@ install_hooks() {
 	hooks_dir=${2:?hooks directory is required}
 	mkdir -p "$hooks_dir"
 	write_pre_commit_hook "$hooks_dir"
+	write_pre_push_hook "$hooks_dir"
 	write_post_merge_hook "$hooks_dir"
-	chmod +x "$hooks_dir/pre-commit" "$hooks_dir/post-merge"
+	chmod +x "$hooks_dir/pre-commit" "$hooks_dir/pre-push" "$hooks_dir/post-merge"
 }
 
 write_post_merge_hook() {
@@ -172,6 +173,24 @@ cd "$repo_root"
 HOOK
 	)
 	write_hook "$hooks_dir/pre-commit" "$content"
+}
+
+write_pre_push_hook() {
+	hooks_dir=${1:?hooks directory is required}
+	content=$(
+		cat <<'HOOK'
+#!/bin/sh
+
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+./scripts/setup.sh pnpm run deps:security
+./scripts/setup.sh pnpm run deps:audit
+HOOK
+	)
+	write_hook "$hooks_dir/pre-push" "$content"
 }
 
 write_hook() {
