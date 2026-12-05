@@ -1,61 +1,71 @@
 # Contributing to m2rd
 
-Thanks for your interest in contributing to m2rd.
+## Setup
 
-## Development Setup
+Use Node 26 and the pnpm version in [package.json](../package.json).
 
-1. Fork and clone the repository
-2. Install Node 26 and pnpm 12
-3. Install dependencies: `pnpm install --frozen-lockfile`
-4. Install local hooks: `pnpm run lint/setup`
+```sh
+pnpm install --frozen-lockfile
+pnpm run lint/setup
+pnpm run dev
+```
 
-The pre-push hook runs `deps:security` and `deps:audit`. Both require network
-access; a failed check blocks the push.
+Pre-commit runs Pastoralist (`deps:security`). Pre-push runs `deps:audit`. Both need network access.
 
-## Development Workflow
+## Checks
 
-1. Create a feature branch: `git checkout -b feature/your-feature`
-2. Make your changes
-3. Run checks: `pnpm run validate`
+Before opening a PR, run:
 
-## Testing
+```sh
+pnpm run validate
+```
 
-- Unit tests: `pnpm run test:unit`
-- Integration tests: `pnpm run test:integration`
-- End-to-end tests: `pnpm run test:e2e`
-- All checks: `pnpm run validate`
+This runs lint, type checks, builds, unit tests, and integration tests. Run `pnpm run test:e2e` separately for browser tests.
 
-Mirror source paths in unit tests: `app/graph/er/index.ts` maps to
-`tests/unit/graph/er/index.test.ts`; component `index.tsx` maps to `index.test.tsx`.
-Script tests retain the `scripts/` prefix. Group tests by the source module they
-exercise. Use integration tests for workflows spanning systems and `.spec.ts`
-files in `tests/e2e/` for browser journeys.
+Mirror source paths under `tests/unit/`, dropping the `app/` prefix but keeping `scripts/`. Use `tests/integration/` for workflows and `tests/e2e/*.spec.ts` for browser tests.
 
-## Code Style
+## Changes and issues
 
-- TypeScript strict mode enabled
-- No `any` types (use `unknown` or proper types)
-- Prefer `const` over `let`
-- Functional programming patterns preferred
-- Extract complex conditionals into well-named variables
-- Keep functions single-purpose and under 20 lines
-- Run `pnpm run lint/session` before commit-ready work
+Follow the existing code and [project rules](../AGENTS.md). Keep changes focused and update docs when needed. In your PR, explain what changed and how you tested it.
 
-## Pull Request Process
+For bugs, include your m2rd version, browser if relevant, steps to reproduce, and error output.
 
-1. Ensure all tests pass
-2. Ensure type check passes
-3. Ensure build succeeds
-4. Update documentation if needed
-5. Create a pull request with a clear description
-6. Link any related issues
+## Releases
 
-## Issue Reporting
+Use a clean `main` checkout. Preview with `pnpm run release:dry`, then choose:
 
-When reporting issues, please include:
+- `pnpm run release:patch` for a bug fix
+- `pnpm run release:minor` for a backward-compatible feature
+- `pnpm run release:major` for a breaking change
 
-- React version
-- m2rd version
-- Browser (if applicable)
-- Minimal reproduction case
-- Error messages and stack traces
+The [release workflow](workflows/release.yml) tests and publishes to GitHub Releases and npm, opens a Homebrew formula PR, and deploys the website. Merge the tap PR to update Homebrew.
+
+Publishing needs ownership of `m2rd`, a GitHub environment named `npm` restricted to `main`, and [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/). Require two-factor authentication and disallow tokens. `HOMEBREW_TAP_TOKEN` needs contents and pull-request write access to the tap.
+
+```sh
+npm trust github m2rd --repo yowainwright/m2rd --file release.yml --env npm --allow-publish
+npm trust list m2rd
+```
+
+## Run the API
+
+Configure a GitHub OAuth app with callback `https://m2rd-api.jeffry.in/api/auth/callback/github`. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `BETTER_AUTH_SECRET` in the service manager.
+
+Using the server-only Better Auth API, create a confidential OAuth client with `client_secret_post` and link it to the registered MCP resource. Set `MCP_VERIFIER_CLIENT_ID` and `MCP_VERIFIER_CLIENT_SECRET`. See [resource verification](https://better-auth.com/docs/plugins/oauth-provider/resource-server).
+
+Prepare the database directory and file permissions, then run:
+
+```sh
+sqlite3 /var/lib/m2rd/auth.sqlite < packages/server/schema.sql
+sqlite3 /var/lib/m2rd/auth.sqlite < packages/server/usage.sql
+pnpm run server:build
+pnpm run server:start
+```
+
+The API defaults to loopback port 3000. See [server configuration](../packages/server/src/index.ts) for URL, database, and proxy settings. Set `NEXT_PUBLIC_M2RD_API_ORIGIN` when building the frontend for a different API.
+
+Keep authorization and callback URLs reachable through the [exe.dev proxy](https://exe.dev/docs/proxy). Use SQLite's [backup API](https://www.sqlite.org/backup.html) and verify restore before deployment.
+
+For `jeffry.in`, [rewrite](https://developers.cloudflare.com/rules/transform/url-rewrite/) paths matching `^/m2rd/[0-9a-fA-F]+-[0-9a-fA-F]{40}$` to `/m2rd/`, preserving query strings.
+
+For local browser tests, build with `NEXT_PUBLIC_M2RD_API_ORIGIN=http://127.0.0.1:54785`, then run `pnpm run test:e2e`.

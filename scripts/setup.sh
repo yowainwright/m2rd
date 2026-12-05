@@ -170,6 +170,7 @@ cd "$repo_root"
 ./scripts/setup.sh pnpm run lint/session
 ./scripts/setup.sh pnpm run typecheck
 ./scripts/setup.sh pnpm run test
+./scripts/setup.sh pnpm run deps:security
 HOOK
 	)
 	write_hook "$hooks_dir/pre-commit" "$content"
@@ -186,7 +187,6 @@ set -eu
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
-./scripts/setup.sh pnpm run deps:security
 ./scripts/setup.sh pnpm run deps:audit
 HOOK
 	)
