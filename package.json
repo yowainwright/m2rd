@@ -365,33 +365,40 @@
           "confidence": "possible"
         }
       },
-      "cross-spawn@7.1.0": {
+      "cross-spawn@7.1.1": {
         "dependents": {
           "m2rd-root": "cross-spawn (required by @modelcontextprotocol/client, @modelcontextprotocol/inspector, shadcn)"
         },
         "ledger": {
           "addedDate": "2026-12-03T06:04:32.542Z",
-          "reason": "Security fix: cross-spawn: Command injection on Windows when spawning batch files (critical)",
+          "reason": "Patch Windows command injection for GHSA-ghv9-86vm-4v8m and GHSA-w3gc-668g-rf8f. Remove when upstream resolves cross-spawn >=7.1.1 without this override.",
           "source": "security",
           "securityChecked": true,
-          "securityCheckDate": "2026-12-03T06:04:32.579Z",
-          "securityProvider": "osv",
+          "securityCheckDate": "2026-12-04T22:18:45.000Z",
+          "securityProvider": "npm",
           "cves": [
-            "CVE-2026-137199"
+            "CVE-2026-137199",
+            "CVE-2026-137197"
           ],
           "cveDetails": [
             {
               "cve": "CVE-2026-137199",
               "severity": "critical",
               "patchedVersion": "7.1.0"
+            },
+            {
+              "cve": "CVE-2026-137197",
+              "severity": "high",
+              "patchedVersion": "7.1.1"
             }
           ],
           "severity": "critical",
-          "url": "https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m",
-          "vulnerableRange": ">= 7.0.0 < 7.1.0",
-          "patchedVersion": "7.1.0",
+          "url": "https://github.com/advisories/GHSA-w3gc-668g-rf8f",
+          "vulnerableRange": ">= 7.0.0 < 7.1.1",
+          "patchedVersion": "7.1.1",
           "sources": [
-            "osv"
+            "osv",
+            "npm"
           ],
           "confidence": "possible"
         }
