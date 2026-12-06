@@ -27,6 +27,18 @@ afterEach(() => {
 });
 
 describe('shared account quotas', () => {
+  it('uses indexed ranges when expiring minute and day windows', () => {
+    const sql = `EXPLAIN QUERY PLAN DELETE FROM usage
+      WHERE (window_type = 'minute' AND window_start < ?)
+        OR (window_type = 'day' AND window_start < ?)`;
+    const plan = database
+      .prepare<[number, number], { detail: string }>(sql)
+      .all(firstMinute, nextDay);
+    const searches = plan.filter(({ detail }) => detail.startsWith('SEARCH usage USING'));
+    expect(searches).toHaveLength(2);
+    expect(plan.some(({ detail }) => detail === 'SCAN usage')).toBe(false);
+  });
+
   it('admits ten starts per UTC minute and keeps accounts independent', () => {
     const charge = createUsageCounter(database);
     for (let count = 0; count < 10; count += 1) expect(charge('a', firstMinute)).toBeNull();
