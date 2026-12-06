@@ -21,13 +21,17 @@ async function main() {
     return;
   }
   const { runCli, formatError } = await import('./utils');
-  const { runStyleguide } = await import('./styleguide');
-  const operation = options.styleguide ? runStyleguide(options) : runCli(options.paths, options);
+  let operation;
+  if (options.styleguide) {
+    const { runStyleguide } = await import('./styleguide');
+    operation = runStyleguide(options);
+  } else {
+    operation = runCli(options.paths, options);
+  }
   const result = await Effect.runPromise(Effect.result(operation));
   if (result._tag === 'Failure') {
     process.stderr.write(`${formatError(result.failure)}\n`);
     process.exitCode = 1;
-    return;
   }
 }
 

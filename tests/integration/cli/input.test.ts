@@ -6,8 +6,16 @@ import { JSDOM } from 'jsdom';
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { runCli } from '@/packages/cli/src/utils';
 import { showViewer } from '@/packages/cli/src/viewer';
+import type * as styleguide from '@/packages/cli/src/styleguide';
+
+const styleguideLoaded = vi.hoisted(() => vi.fn());
 
 vi.mock('@/packages/cli/src/viewer', () => ({ showViewer: vi.fn() }));
+vi.mock('@/packages/cli/src/styleguide', async (importOriginal) => {
+  styleguideLoaded();
+  const actual = await importOriginal<typeof styleguide>();
+  return actual;
+});
 
 const temporaryRoot = resolve(import.meta.dirname, '../../../tmp');
 mkdirSync(temporaryRoot, { recursive: true });
@@ -199,4 +207,17 @@ test('exports a single Markdown diagram and rejects ambiguous output before writ
   await Effect.runPromise(runCli(path, exporting));
   expect(readFileSync(output, 'utf8')).toContain('<svg');
   expect(showViewer).not.toHaveBeenCalled();
+});
+
+test('does not load the styleguide when the entrypoint renders ordinary input', async () => {
+  const argv = process.argv.slice();
+  try {
+    process.argv = [process.execPath, 'm2rd', '--ascii'];
+    stdin([source]);
+    await import('@/packages/cli/src/index');
+    await vi.waitFor(() => expect(showViewer).toHaveBeenCalled());
+    expect(styleguideLoaded).not.toHaveBeenCalled();
+  } finally {
+    process.argv = argv;
+  }
 });
