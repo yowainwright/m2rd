@@ -84,3 +84,31 @@ test('rejects an oversized participant header before calling Ink', async () => {
   );
   expect(render).not.toHaveBeenCalled();
 });
+
+test.each([
+  {
+    ascii: false,
+    arrow: '├───────────────────────────────────┼─────────────────▶',
+    divider: '┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼',
+  },
+  {
+    ascii: true,
+    arrow: '+-----------------------------------+----------------->',
+    divider: '+-----------------+-----------------+-----------------+',
+  },
+])(
+  'preserves arrow and divider crossings for duplicate SVG IDs with ascii=$ascii',
+  async ({ ascii, arrow, divider }) => {
+    const source =
+      'sequenceDiagram\n participant A\n participant B\n participant C\n alt Found\n A->>C: Hello\n else Missing\n C-->>A: None\n end';
+    const diagram = await Effect.runPromise(renderMermaid(source));
+    const participant = diagram.svg.querySelector('[data-et="participant"][data-id="B"]');
+    expect(participant).not.toBeNull();
+    participant!.after(participant!.cloneNode(true));
+    const settings = Object.assign({}, options, { ascii });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const output = await Effect.runPromise(renderSequence(diagram, settings));
+    expect(output).toContain(arrow);
+    expect(output).toContain(divider);
+  },
+);

@@ -23,8 +23,6 @@ function detectUnicodeSupport(): boolean {
     return false;
   }
 
-  const platform = getPlatform();
-
   if (getEnv('WSL_DISTRO_NAME')) {
     return true;
   }
@@ -37,18 +35,7 @@ function detectUnicodeSupport(): boolean {
   if (getEnv('MSYSTEM')) {
     return false;
   }
-  const supportedPlatform = platform === 'darwin' || platform === 'linux';
-  if (supportedPlatform) {
-    return true;
-  }
-
   return true;
-}
-
-function getPlatform() {
-  const hasPlatform = typeof process !== 'undefined' && process.platform;
-  if (!hasPlatform) return 'browser';
-  return process.platform;
 }
 
 function getEnv(name: string): string | undefined {

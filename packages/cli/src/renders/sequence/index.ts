@@ -26,6 +26,11 @@ import type {
   SequenceRow,
 } from './types';
 
+type ParticipantLookup = {
+  columns: ParticipantColumn[];
+  byId: Map<string, ParticipantColumn>;
+};
+
 export const renderSequence = (diagram: RenderedMermaid, options: CliOptions) =>
   Effect.try({ try: () => drawSequence(readSequence(diagram.svg), options), catch: errorMessage });
 
@@ -105,28 +110,32 @@ const positionRows = ({
   header: number;
   columns: ParticipantColumn[];
 }) => {
-  const measured = sequenceRows(graph).map((row) => {
-    const dimensions = rowDimensions(row, frames, width, columns);
-    return Object.assign({}, row, dimensions);
-  });
-  const offsets = EffectArray.scan(measured, header + HEADER_GAP, (top, row) => top + row.height);
-  return measured.map((row, index): PositionedRow => {
-    const top = offsets[index];
-    return Object.assign({}, row, { top });
-  });
+  const byId = new Map(columns.map((column) => [column.id, column]));
+  const participants = { columns, byId };
+  const [, rows] = EffectArray.mapAccum(
+    sequenceRows(graph),
+    header + HEADER_GAP,
+    (top, row): [number, PositionedRow] => {
+      const dimensions = rowDimensions(row, frames, width, participants);
+      const positioned = Object.assign({}, row, dimensions, { top });
+      const nextTop = top + dimensions.height;
+      return [nextTop, positioned];
+    },
+  );
+  return rows;
 };
 
 const rowDimensions = (
   row: SequenceRow,
   frames: FrameColumn[],
   width: number,
-  columns: ParticipantColumn[],
+  participants: ParticipantLookup,
 ) => {
   const containing = frames.filter((frame) => frame.top <= row.y && frame.bottom >= row.y);
   const frame = containing.at(-1);
   const containerLeft = frame ? frame.column + 2 : SEQUENCE_MARGIN;
   const containerWidth = frame ? frame.width - 4 : width - SEQUENCE_MARGIN * 2;
-  const slot = labelSlot(row, containerLeft, containerWidth, columns);
+  const slot = labelSlot(row, containerLeft, containerWidth, participants);
   const labelHeight = textHeight(row.label, slot.width);
   const self = row.message && row.message.from === row.message.to;
   const arrowHeight = self ? 3 : 1;
@@ -142,9 +151,13 @@ const textHeight = (label: string, width: number) => {
   return renderToString(box, { columns: width }).split('\n').length;
 };
 
-const labelSlot = (row: SequenceRow, left: number, width: number, columns: ParticipantColumn[]) => {
+const labelSlot = (
+  row: SequenceRow,
+  left: number,
+  width: number,
+  { columns, byId }: ParticipantLookup,
+) => {
   const slots = labelSlots(left, width, columns);
-  const byId = new Map(columns.map((column) => [column.id, column]));
   const source = byId.get(row.message?.from || '');
   const target = byId.get(row.message?.to || '');
   const anchor = source && target ? Math.min(source.center, target.center) + 2 : undefined;
@@ -188,6 +201,11 @@ const sequenceElements = (layout: SequenceLayout, ascii: boolean) => {
   const { columns, frames, rows, header, height } = layout;
   const byId = new Map(rows.map((row) => [row.id, row]));
   const participants = new Map(columns.map((column) => [column.id, column]));
+  const centers = new Set(columns.map((column) => column.center));
+  let arrowCenters = centers;
+  const duplicateParticipants = participants.size !== columns.length;
+  if (duplicateParticipants)
+    arrowCenters = new Set(Array.from(participants.values(), (column) => column.center));
   const panels: ReactNode[] = frames.map((frame) => positionedFrame(frame, byId, ascii));
   const lines = columns.map((column) =>
     lifeline({
@@ -201,8 +219,8 @@ const sequenceElements = (layout: SequenceLayout, ascii: boolean) => {
   const headings = columns.map((column) => positionedPanel(column, ascii, header));
   const junctions = columns.map((column) => participantJunction(column, ascii, header));
   const labels = rows.map(positionedLabel);
-  const arrows = rows.map((row) => positionedMessage(row, participants, ascii));
-  const dividers = rows.map((row) => sectionDivider(row, columns, ascii));
+  const arrows = rows.map((row) => positionedMessage(row, participants, arrowCenters, ascii));
+  const dividers = rows.map((row) => sectionDivider(row, centers, ascii));
   return panels.concat(lines, headings, junctions, labels, arrows, dividers);
 };
 
@@ -302,6 +320,7 @@ const lifeline = ({
 const positionedMessage = (
   row: PositionedRow,
   columns: Map<string, ParticipantColumn>,
+  centers: Set<number>,
   ascii: boolean,
 ) => {
   const message = row.message;
@@ -311,7 +330,6 @@ const positionedMessage = (
   const missingParticipant = !source || !target;
   if (missingParticipant) throw new Error(`Missing participant for ${message.id}.`);
   const self = source.id === target.id;
-  const centers = new Set(Array.from(columns.values(), (column) => column.center));
   const line = self
     ? selfMessage(message, ascii)
     : messageLine({ message, source: source.center, target: target.center, centers, ascii });
@@ -372,11 +390,10 @@ const messageStroke = (message: SequenceMessage, ascii: boolean) => {
   return ascii ? '-' : SOLID_LINE;
 };
 
-const sectionDivider = (row: PositionedRow, columns: ParticipantColumn[], ascii: boolean) => {
+const sectionDivider = (row: PositionedRow, centers: Set<number>, ascii: boolean) => {
   if (!row.id.includes(':section-')) return null;
   const stroke = ascii ? '-' : DASHED_LINE;
   const left = row.containerLeft - 1;
-  const centers = new Set(columns.map((column) => column.center));
   const crossing = ascii ? '+' : '┼';
   const glyphs = Array.from({ length: row.containerWidth + 2 }, (_, index) =>
     centers.has(left + index) ? crossing : stroke,

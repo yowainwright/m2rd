@@ -358,12 +358,13 @@ const paginate = async <Value>(
   schema: z.ZodType<Value[]>,
   github: GitHubRequest,
 ) => {
-  const pages = new Map<number, Value[]>();
+  let pages: Value[][] = [];
   for (let page = 1; ; page += 1) {
     const response = await gistFetch(`${endpoint}?per_page=100&page=${page}`, github);
-    pages.set(page, schema.parse(await response.json()));
+    const values = schema.parse(await response.json());
+    pages = pages.concat([values]);
     const links = response.headers.get('Link') ?? '';
-    if (!/;\s*rel="next"/.test(links)) return Array.from(pages.values()).flat();
+    if (!/;\s*rel="next"/.test(links)) return pages.flat();
   }
 };
 

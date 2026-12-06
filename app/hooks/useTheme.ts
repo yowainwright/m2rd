@@ -9,6 +9,3 @@ export const ThemeContext = React.createContext<ThemeContextValue>({
 });
 
 export const useTheme = (): Theme => React.useContext(ThemeContext).theme;
-
-export const useThemeUpdater = (): ((theme: Theme) => void) =>
-  React.useContext(ThemeContext).setTheme;
