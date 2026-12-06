@@ -62,6 +62,8 @@ pnpm run server:build
 pnpm run server:start
 ```
 
+For an existing database, reapply `packages/server/usage.sql` when upgrading to add its idempotent indexes.
+
 The API defaults to loopback port 3000. See [server configuration](../packages/server/src/index.ts) for URL, database, and proxy settings. Set `NEXT_PUBLIC_M2RD_API_ORIGIN` when building the frontend for a different API.
 
 Keep authorization and callback URLs reachable through the [exe.dev proxy](https://exe.dev/docs/proxy). Use SQLite's [backup API](https://www.sqlite.org/backup.html) and verify restore before deployment.

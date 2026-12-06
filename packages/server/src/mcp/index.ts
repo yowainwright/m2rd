@@ -6,12 +6,12 @@ import { z } from 'zod';
 import project from '@/package.json' with { type: 'json' };
 import serverPackage from '../../package.json' with { type: 'json' };
 import { DEFAULT_SETTINGS, GRAPH_DIAGRAM_TYPES } from '@/app/graph/constants';
-import { encodeSnapshot } from '@/app/graph/snapshot';
+import { decodeSnapshot, encodeSnapshot } from '@/app/graph/snapshot';
 import { SnapshotElementsSchema } from '@/app/graph/snapshot/constants';
 import type { createAuth } from '../auth';
 import { assertLiveAccount, createAccountAdmission } from '../auth/utils';
 import type { VerifiedAccount } from '../auth/types';
-import { prepareSave, saveSnapshot } from '../auth/clients/github';
+import { saveSnapshot } from '../auth/clients/github';
 import { getGitHubAccess } from '../auth/clients/github/utils';
 import { graphInput, textInput, type RenderJob } from './types';
 import { runRender } from './utils';
@@ -109,26 +109,29 @@ const createGraph = (
       Effect.flatMap(readGraph),
       Effect.mapError(operationError),
     );
-    const text = yield* encodeRenderedGraph(job, result);
+    const snapshot = yield* prepareRenderedGraph(job, result);
     return yield* Effect.tryPromise({
       try: async () => {
-        const prepared = await prepareSave({ snapshot: text }, access, signal);
+        const prepared = { snapshot, forkedFrom: snapshot.forkedFrom };
         await assertLiveAccount(auth, account);
-        const saved = prepared.existing ?? (await saveSnapshot(prepared, access, signal));
+        const saved = await saveSnapshot(prepared, access, signal);
         return graphResponse(saved, result.svg);
       },
       catch: operationError,
     });
   });
 
-const encodeRenderedGraph = (
+const prepareRenderedGraph = (
   job: Extract<RenderJob, { tool: 'graph' }>,
   { diagramType, elements, svg }: Schema.Schema.Type<typeof graphResult>,
 ) => {
   const records = newGraphRecords(job, { diagramType, elements });
   return Effect.acquireUseRelease(
     Effect.sync(() => new JSDOM().window),
-    (window) => encodeSnapshot({ records, svg, saveId: randomUUID(), ordinal: 1 }, window),
+    (window) =>
+      encodeSnapshot({ records, svg, saveId: randomUUID(), ordinal: 1 }, window).pipe(
+        Effect.flatMap((text) => decodeSnapshot(text, window)),
+      ),
     (window) => Effect.sync(() => window.close()),
   );
 };

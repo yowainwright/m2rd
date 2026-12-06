@@ -6,4 +6,8 @@ CREATE TABLE IF NOT EXISTS usage (
   PRIMARY KEY (user_id, window_type, window_start)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS account_provider_subject_idx ON account (providerId, accountId);
+CREATE INDEX IF NOT EXISTS usage_expiry_idx
+  ON usage (window_type, window_start);
+
+CREATE UNIQUE INDEX IF NOT EXISTS account_provider_subject_idx
+  ON account (providerId, accountId);
