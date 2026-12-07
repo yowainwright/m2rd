@@ -2,6 +2,18 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Snapshot } from '@/app/graph/snapshot';
 
+test('opens fragment Mermaid as a guest without saving a diagram', async ({ page }) => {
+  const source = 'flowchart LR; A[Guest import] --> B[Ready]';
+  const fragment = new URLSearchParams({ source });
+  await page.goto(`./#${fragment}`);
+  await expect(page.locator('.cm-content')).toHaveText(source);
+  await expect(page.locator('.react-flow__node').filter({ hasText: 'Guest import' })).toHaveCount(
+    1,
+  );
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page).not.toHaveURL(/#/);
+});
+
 [
   { name: 'desktop', viewport: { width: 1440, height: 900 } },
   { name: 'mobile', viewport: { width: 320, height: 640 } },

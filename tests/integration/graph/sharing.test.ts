@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/app/graph/constants';
 import { graphRepository } from '@/app/graph';
-import { listRemoteSnapshots, loadInitialWorkspace } from '@/app/utils';
+import { listRemoteSnapshots, loadInitialWorkspace, restoreWorkspace } from '@/app/utils';
 import {
   cacheRemoteSnapshot,
   readRemoteSnapshot,
@@ -14,6 +14,7 @@ import {
 } from '@/app/graph/repository';
 import { decodeSnapshot, encodeSnapshot } from '@/app/graph/snapshot';
 import type { CreateGraphRecordsInput } from '@/app/graph';
+import { APP_INITIAL_CONTEXT } from '@/app/constants';
 
 const revision = 'a'.repeat(40);
 const date = '2026-11-01T00:00:00.000Z';
@@ -28,8 +29,42 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await clearWorkspaces();
+});
+
+it('preserves a source fragment when initialization is interrupted during storage access', async () => {
+  const source = 'flowchart LR; A[Interrupted draft] --> B';
+  const fragment = new URLSearchParams({ source });
+  dom.reconfigure({ url: `https://local.test/m2rd/#${fragment}` });
+  const controller = new AbortController();
+  vi.spyOn(graphRepository, 'list').mockImplementationOnce(() => {
+    controller.abort();
+    return Promise.resolve([]);
+  });
+  const loading = Effect.runPromise(loadInitialWorkspace(), { signal: controller.signal });
+  await expect(loading).rejects.toThrow();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(window.location.hash).toBe(`#${fragment}`);
+  const next = await Effect.runPromise(loadInitialWorkspace());
+  expect(next.records?.input.source).toBe(source);
+});
+
+it('opens fragment source as a fresh unsaved workspace without replacing local records', async () => {
+  const local = await graphRepository.create(localRecords('Local diagram'));
+  const source = 'flowchart LR; A[Café + # & %] --> B[Guest]';
+  const hash = new URLSearchParams({ source });
+  dom.reconfigure({ url: `https://local.test/m2rd/#${hash}` });
+  const loaded = await Effect.runPromise(loadInitialWorkspace());
+  expect(loaded.records?.input.source).toBe(source);
+  expect(loaded.records?.workspace.id).not.toBe(local.workspace.id);
+  expect(loaded.records?.input.id).toBe(APP_INITIAL_CONTEXT.input.id);
+  expect(restoreWorkspace(APP_INITIAL_CONTEXT, loaded.records!).needsRender).toBe(true);
+  expect(loaded.shared).toBeUndefined();
+  expect(window.location.hash).toBe('');
+  expect(await graphRepository.read(local.workspace.id)).toEqual(local);
+  expect(await graphRepository.list()).toHaveLength(1);
 });
 
 it.each([

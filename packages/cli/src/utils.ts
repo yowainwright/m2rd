@@ -21,17 +21,19 @@ import { renderState } from './renders/state';
 import { showViewer } from './viewer';
 import { svgTheme } from './themes/mermaid/constants';
 import type { CliDiagram, CliOptions, RenderedMermaid } from './types';
+import { shareDiagram } from './auth';
+import { launchBrowser } from './browser';
 
 export const errorMessage = (cause: unknown): string => {
   if (cause instanceof Error) return cleanText(cause.message);
   return cleanText(String(cause));
 };
 
-export const readInput = (path?: string, allowEmpty = false) => {
+export const readInput = (path?: string, allowEmpty = false, allowInline = false) => {
   const inputRequired = !path && process.stdin.isTTY;
   if (inputRequired)
     return Effect.fail('Input required. Pipe Mermaid or Markdown text, or provide a file.');
-  const read = path ? () => readFile(path, 'utf8') : readStdin;
+  const read = path ? () => readFileOrSource(path, allowInline) : readStdin;
   return Effect.tryPromise({ try: read, catch: errorMessage }).pipe(
     Effect.filterOrFail(
       (value) => allowEmpty || value.trim().length > 0,
@@ -62,13 +64,17 @@ export const exportSvg = (source: string, output: string) =>
     ),
   );
 
-export const runCli = (paths: string | string[] | undefined, options: CliOptions) =>
-  readDiagrams(paths).pipe(Effect.flatMap((diagrams) => presentDiagrams(diagrams, options)));
+export const runCli = (paths: string | string[] | undefined, options: CliOptions) => {
+  const web = options.open || options.share;
+  return readDiagrams(paths, web).pipe(
+    Effect.flatMap((diagrams) => presentDiagrams(diagrams, options)),
+  );
+};
 
-export const readDiagrams = (input: string | string[] | undefined) => {
+export const readDiagrams = (input: string | string[] | undefined, allowInline = false) => {
   const paths = Array.isArray(input) ? input : [input];
   const inputs = paths.length > 0 ? paths : [undefined];
-  return Effect.forEach(inputs, readDocument, { concurrency: 1 }).pipe(
+  return Effect.forEach(inputs, (path) => readDocument(path, allowInline), { concurrency: 1 }).pipe(
     Effect.map((documents) => documents.flat()),
     Effect.filterOrFail(
       (diagrams) => diagrams.length > 0,
@@ -262,6 +268,23 @@ const readStdin = async () => {
   return chunks.join('');
 };
 
+const readFileOrSource = async (path: string, allowInline: boolean) => {
+  try {
+    return await readFile(path, 'utf8');
+  } catch (cause) {
+    const code = cause instanceof Error ? Reflect.get(cause, 'code') : undefined;
+    const unavailable = code === 'ENOENT' || code === 'ENAMETOOLONG';
+    const inline = allowInline && unavailable;
+    if (!inline) throw cause;
+    try {
+      await validateMermaidSource(path);
+      return path;
+    } catch {
+      throw cause;
+    }
+  }
+};
+
 const tokenDiagrams = (token: Token): string[] => {
   if (token.type === 'blockquote') return mermaidBlocks(token.tokens ?? []);
   if (token.type === 'list')
@@ -272,11 +295,13 @@ const tokenDiagrams = (token: Token): string[] => {
   return [token.text];
 };
 
-const readDocument = (path?: string) =>
-  readInput(path, isMarkdown(path)).pipe(
-    Effect.flatMap((source) =>
-      Effect.try({ try: () => extractDiagrams(source, path), catch: errorMessage }),
-    ),
+const readDocument = (path?: string, allowInline = false) =>
+  readInput(path, isMarkdown(path), allowInline).pipe(
+    Effect.flatMap((source) => {
+      const inline = allowInline && source === path;
+      const label = inline ? undefined : path;
+      return Effect.try({ try: () => extractDiagrams(source, label), catch: errorMessage });
+    }),
   );
 
 const extractDiagrams = (source: string, path?: string): CliDiagram[] => {
@@ -292,6 +317,8 @@ const mermaidBlocks = (tokens: Token[]): string[] => tokens.flatMap(tokenDiagram
 const isMarkdown = (path = '') => /\.(md|markdown)$/i.test(extname(path));
 
 const presentDiagrams = (diagrams: CliDiagram[], options: CliOptions) => {
+  const web = options.open || options.share;
+  if (web) return presentWebDiagram(diagrams, options.share ?? false);
   if (options.output) {
     if (diagrams.length !== 1)
       return Effect.fail('--output requires exactly one diagram. Provide a single Mermaid block.');
@@ -300,6 +327,31 @@ const presentDiagrams = (diagrams: CliDiagram[], options: CliOptions) => {
   return Effect.forEach(diagrams, (diagram) => renderDocumentDiagram(diagram, options), {
     concurrency: 1,
   }).pipe(Effect.flatMap((rendered) => presentRenderedDiagrams(rendered, options.ascii)));
+};
+
+const presentWebDiagram = (diagrams: CliDiagram[], share: boolean) =>
+  Effect.gen(function* () {
+    const mode = share ? '--share' : '--open';
+    if (diagrams.length !== 1)
+      return yield* Effect.fail(
+        `${mode} requires exactly one diagram. Provide a single Mermaid block.`,
+      );
+    const source = diagrams[0].source;
+    yield* Effect.tryPromise({ try: () => validateMermaidSource(source), catch: errorMessage });
+    if (share) return yield* shareDiagram(source).pipe(Effect.mapError(errorMessage));
+    const url = new URL('https://jeffry.in/m2rd/');
+    url.hash = new URLSearchParams({ source }).toString();
+    process.stderr.write(`If the browser does not open, use this URL:\n${url.href}\n`);
+    yield* launchBrowser(url).pipe(Effect.mapError(errorMessage));
+  });
+
+const validateMermaidSource = async (source: string) => {
+  const window = initializeMermaid();
+  try {
+    await mermaid.parse(source);
+  } finally {
+    window.close();
+  }
 };
 
 const renderDocumentDiagram = ({ source, label }: CliDiagram, options: CliOptions) =>

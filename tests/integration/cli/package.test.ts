@@ -85,6 +85,18 @@ test('prints help through the installed npm command', () => {
   expectSuccess(result);
   expect(result.stdout).toContain('--output');
   expect(result.stdout).toContain('--styleguide');
+  expect(result.stdout).toContain('--open');
+  expect(result.stdout).toContain('--share');
+});
+
+test.each([
+  ['SVG export', ['--open', '--output', 'conflict.svg']],
+  ['styleguide', ['--open', '--styleguide']],
+])('rejects opening together with %s', (_name, args) => {
+  const result = run(args);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('--open cannot be combined');
+  expect(existsSync(resolve(directory, 'conflict.svg'))).toBe(false);
 });
 
 test('runs the installed m2rd command directly from PATH', () => {
@@ -103,6 +115,15 @@ test('runs the installed m2rd command directly from PATH', () => {
   expectSuccess(result);
   expect(result.stdout).toContain('Usage: m2rd');
 });
+
+test.each([['--open'], ['--output', 'conflict.svg'], ['--styleguide']])(
+  'rejects sharing together with %s',
+  (...args) => {
+    const result = run(['--share', ...args]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('--share cannot be combined');
+  },
+);
 
 test('removes the build directory while preserving the tarball', () => {
   expect(buildDirectories()).toEqual(previousDirectories);

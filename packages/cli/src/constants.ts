@@ -10,6 +10,9 @@ export const CLI_HELP = `Usage: m2rd [files...] [--width columns] [--ascii] [--c
   m2rd README.md docs/*.md
   m2rd chart.mmd --width 60
   m2rd chart.mmd --output chart.svg
+  m2rd chart.mmd --open
+  m2rd 'flowchart LR; A-->B' --open
+  m2rd chart.mmd --share
   cat chart.mmd | m2rd -o chart.svg
   m2rd --styleguide
   m2rd --styleguide -o styleguide.svg
@@ -23,6 +26,13 @@ Combine with --output to export a Mermaid SVG theme sample.
 Requires exactly one diagram, including when reading Markdown.
 Uses cyan/slate image defaults; customize with Mermaid frontmatter config.themeVariables.
 The output must end in .svg and must not already exist. PNG/GIF are not supported.
+
+--open opens one diagram in the web editor as a fresh unsaved draft without login.
+Accepts files, stdin, or quoted Mermaid source. Cannot combine with --output or --styleguide.
+
+--share authorizes with GitHub, saves one diagram, and prints its share link.
+Credentials stay in memory; each invocation starts authorization again.
+Cannot combine with --open, --output, or --styleguide.
 
 Opens an interactive viewer. An interactive terminal is required.
 Accepts raw Mermaid or Markdown with fenced mermaid blocks, from files or stdin.

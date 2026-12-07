@@ -1,0 +1,11 @@
+{
+  "client_id": "https://jeffry.in/m2rd/cli.json",
+  "client_name": "m2rd CLI",
+  "client_uri": "https://jeffry.in/m2rd/",
+  "application_type": "native",
+  "redirect_uris": ["http://127.0.0.1/callback"],
+  "token_endpoint_auth_method": "none",
+  "grant_types": ["authorization_code"],
+  "response_types": ["code"],
+  "scope": "mcp:tools"
+}
