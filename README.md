@@ -43,6 +43,21 @@ Export a single diagram to a new SVG file:
 m2rd chart.mmd --output chart.svg
 ```
 
+Open a file or quoted Mermaid in the web editor without login:
+
+```sh
+m2rd chart.mmd --open
+m2rd 'flowchart LR; A-->B' --open
+```
+
+Save a diagram to an unlisted GitHub Gist and print its share link:
+
+```sh
+m2rd chart.mmd --share
+```
+
+Sharing opens GitHub authorization each time. Credentials stay in memory for that invocation.
+
 Run `m2rd --help` for layout, color, and styleguide options.
 
 ## MCP (beta)

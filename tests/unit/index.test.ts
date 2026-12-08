@@ -64,6 +64,22 @@ const waitUntilReady = (actor: ActorRefFrom<typeof appMachine>) =>
     expect(actor.getSnapshot().matches({ document: { active: 'ready' } })).toBe(true),
   );
 
+it('renders an unsaved source draft during initialization', async () => {
+  const input = Object.assign({}, APP_INITIAL_CONTEXT.input, { source: 'flowchart LR; A' });
+  const translation = Object.assign({}, records.translation, {
+    elements: { nodes: [], edges: [] },
+  });
+  const draft = Object.assign({}, records, { input, translation });
+  const actor = startActor({
+    initialize: fromPromise<LoadedWorkspace>(() =>
+      Promise.resolve({ records: draft, workspaces: [] }),
+    ),
+  });
+  await waitUntilReady(actor);
+  expect(actor.getSnapshot().context.input.source).toBe('flowchart LR; A');
+  expect(actor.getSnapshot().context.translation.elements.nodes[0]?.data.label).toBe('A');
+});
+
 it.each([0, 80, 95, 100, 101])(
   'automatically lists only below 100 cached diagrams (%i)',
   async (count) => {

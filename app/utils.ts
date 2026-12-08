@@ -330,6 +330,11 @@ export const restoreWorkspace = (context: AppContext, records: GraphRecords) => 
 
 export const shouldRerenderWorkspace = (records: GraphRecords) => {
   const translation = records.translation;
+  const isUnsaved = records.input.id === APP_INITIAL_CONTEXT.input.id;
+  const hasElements =
+    translation.elements.nodes.length > 0 || translation.elements.edges.length > 0;
+  const isUnrenderedDraft = isUnsaved && !hasElements;
+  if (isUnrenderedDraft) return true;
   const isSequence = translation.diagramType === 'sequence';
   if (!isSequence) return false;
   const participantNodes = translation.elements.nodes.filter(
@@ -624,9 +629,24 @@ const loadBrowserWorkspace = async (
       return { records, workspaces, sharedError: toErrorMessage(cause) };
     }
   }
+  const draft = readSourceWorkspace(signal);
+  if (draft) return { records: draft, workspaces };
   if (!records) return { records, workspaces };
   const stored = await readStoredWorkspace(records);
   return { ...stored, workspaces };
+};
+
+const readSourceWorkspace = (signal: AbortSignal): GraphRecords | null => {
+  signal.throwIfAborted();
+  const source = new URLSearchParams(window.location.hash.slice(1)).get('source');
+  if (!source?.trim()) return null;
+  const draft = resetWorkspace(APP_INITIAL_CONTEXT);
+  const input = Object.assign({}, draft.input, { source });
+  const { translation, workspace, versions } = draft;
+  const records = { input, translation, workspace, versions };
+  const path = window.location.pathname + window.location.search;
+  window.history.replaceState(null, '', path);
+  return records;
 };
 
 const readStoredWorkspace = async (records: GraphRecords) => {

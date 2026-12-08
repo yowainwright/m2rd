@@ -2,6 +2,8 @@ export interface CliOptions {
   ascii: boolean;
   width: number;
   output?: string;
+  open?: boolean;
+  share?: boolean;
 }
 
 export interface CliDiagram {
