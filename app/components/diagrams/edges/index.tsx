@@ -16,7 +16,7 @@ export const SURGE_EDGE_TYPES = { surge: SurgeEdge };
 
 export function SurgeEdge(props: SurgeEdgeProps) {
   const edgeType = props.data?.edgeType || 'default';
-  const [path] = getSurgePath(edgeType, props);
+  const [path, labelX, labelY] = getSurgePath(edgeType, props);
   const baseStyle = Object.assign({}, props.style, { strokeOpacity: 0.32 });
   const surgeStyle = Object.assign({}, props.style, {
     pointerEvents: 'none',
@@ -29,6 +29,9 @@ export function SurgeEdge(props: SurgeEdgeProps) {
       <BaseEdge
         id={props.id}
         interactionWidth={props.interactionWidth}
+        label={props.label}
+        labelX={labelX}
+        labelY={labelY}
         markerEnd={props.markerEnd}
         markerStart={props.markerStart}
         path={path}

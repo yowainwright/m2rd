@@ -8,10 +8,9 @@ m2rd renders Mermaid diagrams in the terminal and browser. With Mermaid, you get
 
 ## Web app
 
-To quickly iterate and edit diagrams, go to [m2rd's webage](https://jeffry.in/m2rd/) to edit Mermaids, adjust diagrams, download images, and even share your images.
+Paste Mermaid into the [web editor](https://jeffry.in/m2rd/), adjust the diagram, and save it locally or download an image. The editor supports flowchart, sequence, state, class, ER, and Gantt diagrams.
 
-To share a diagram, click the **share icon**, login with Github, and copy.
-In the background, this will make a Github gist used to recreate a saved m2rd.
+To share a diagram, sign in with GitHub and click **Share**. The editor saves a snapshot to an unlisted GitHub Gist and copies a link that a guest can open.
 
 ## CLI
 
@@ -43,6 +42,12 @@ Export a single diagram to a new SVG file:
 m2rd chart.mmd --output chart.svg
 ```
 
+Run `m2rd --help` for layout, color, and styleguide options.
+
+### Unreleased CLI features
+
+The following commands are in the source build. Homebrew v0.0.19 supports the viewer and SVG export. Sharing also requires the matching site and API deployment.
+
 Open a file or quoted Mermaid in the web editor without login:
 
 ```sh
@@ -57,8 +62,6 @@ m2rd chart.mmd --share
 ```
 
 Sharing opens GitHub authorization each time. Credentials stay in memory for that invocation.
-
-Run `m2rd --help` for layout, color, and styleguide options.
 
 ## MCP (beta)
 

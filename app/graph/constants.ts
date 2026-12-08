@@ -267,9 +267,6 @@ export const EDGE_MARKER_OPTIONS: Array<{
   { label: 'Filled arrow', value: 'arrowclosed' },
 ];
 
-export const EDGE_SELECTOR = '.edgePath, .flowchart-link';
-export const NODE_ID_PATTERN = /(?:^|-)flowchart-(.+)-\d+$/;
-export const EDGE_ID_PATTERN = /^L-(.+)-(.+)-\d+$/;
 export const NODE_PATTERN_SIZE = 8;
 
 export const SURGE_EDGE_TYPE = 'surge';

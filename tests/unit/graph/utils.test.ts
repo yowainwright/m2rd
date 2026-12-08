@@ -14,7 +14,7 @@ import {
   getNodeFillValue,
   getNodeSurfaceValue,
   getNodeTextValue,
-  parseMermaidSvg,
+  parseSequenceSource,
   updateSelectedEdges,
 } from '@/app/graph';
 import type { GraphElements } from '@/app/graph';
@@ -160,7 +160,7 @@ const sequenceAppearanceCases = {
   'removes and restores both bidirectional markers globally without adding an arrow to the action':
     () => {
       const svg = sequenceSvg.replace('marker-end=', 'marker-start="url(#arrowhead)" marker-end=');
-      const original = parseMermaidSvg(svg, DEFAULT_SETTINGS, 'sequence');
+      const original = parseSequenceSource(svg, DEFAULT_SETTINGS);
       const removed = applySettings(original, { edgeMarker: 'none' });
       expect(removed.edges.every((edge) => !edge.markerStart && !edge.markerEnd)).toBe(true);
       const [source, target] = applySettings(removed, { edgeMarker: 'arrow' }).edges;
@@ -172,7 +172,7 @@ const sequenceAppearanceCases = {
   'refreshes arrow direction from Mermaid while retaining saved edge color': () => {
     const original = applySettings(createElements(), { edgeColor: '#123456' });
     const svg = sequenceSvg.replace('marker-end=', 'marker-start=');
-    const fresh = parseMermaidSvg(svg, DEFAULT_SETTINGS, 'sequence');
+    const fresh = parseSequenceSource(svg, DEFAULT_SETTINGS);
     const [source, target] = applySavedAppearance(fresh, original).edges;
 
     expect(source.markerStart).toEqual({ type: 'arrowclosed', color: '#123456' });
@@ -247,7 +247,7 @@ describe('sequence appearance', () => {
 
 function expectSelectedMarker(edgeMarker: 'none' | 'arrow' | 'arrowclosed') {
   const svg = sequenceSvg.replace('marker-end=', 'marker-start="url(#arrowhead)" marker-end=');
-  const original = parseMermaidSvg(svg, DEFAULT_SETTINGS, 'sequence');
+  const original = parseSequenceSource(svg, DEFAULT_SETTINGS);
   const edited = updateSelectedEdges(original, ['message-i0-source'], { edgeMarker });
   const recolored = updateSelectedEdges(edited, ['message-i0-source'], {
     edgeColor: '#123456',
@@ -309,5 +309,5 @@ function expectSequenceStyleReset(resetLayout: boolean) {
 }
 
 function createElements() {
-  return parseMermaidSvg(sequenceSvg, DEFAULT_SETTINGS, 'sequence');
+  return parseSequenceSource(sequenceSvg, DEFAULT_SETTINGS);
 }

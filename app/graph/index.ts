@@ -34,7 +34,7 @@ export {
   applySavedAppearance,
 } from './utils';
 export { graphRepository, getWorkspaceLabel } from './repository';
-export { parseMermaidSvg } from './svg';
+export { parseSequenceSource } from './svg';
 export type {
   CreateGraphRecordsInput,
   GraphCanvasSettings,

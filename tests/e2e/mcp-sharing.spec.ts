@@ -54,7 +54,7 @@ test('opens the exact snapshot created by an SDK tool call in a guest browser', 
     const url = new URL(fixture.origin + '/mcp');
     const headers = { Authorization: `Bearer ${token}` };
     await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
-    const source = 'flowchart LR\nA[SDK snapshot] --> B[Guest opened]';
+    const source = 'flowchart TD\nA[SDK snapshot] -->|yes| B[Guest opened]\nA -->|no| C';
     const created = await client.callTool({ name: 'create_graph', arguments: { source } });
     expect(created.isError).not.toBe(true);
     const link = Reflect.get(created.structuredContent ?? {}, 'url');
@@ -69,6 +69,8 @@ test('opens the exact snapshot created by an SDK tool call in a guest browser', 
     await expect(page.locator('.react-flow__node').filter({ hasText: 'SDK snapshot' })).toHaveCount(
       1,
     );
+    await expect(page.getByLabel('Edge from A to B', { exact: true })).toContainText('yes');
+    await expect(page.getByLabel('Edge from A to C', { exact: true })).toContainText('no');
   } finally {
     await client.close();
     globalThis.fetch = networkFetch;

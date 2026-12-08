@@ -431,7 +431,7 @@ const createNodeStyleUpdate = (node: Node, settings: Partial<TranslationSettings
   if (settings.nodeShadow !== undefined) style.boxShadow = getNodeShadow(settings.nodeShadow);
   Object.assign(style, getNodeSurfaceUpdate(nodeAppearanceStyle, settings));
   if (settings.nodeShape !== undefined) {
-    clearNodeShapeStyles(style);
+    if (settings.nodeShape !== currentShape) clearNodeShapeStyles(style);
     Object.assign(style, getNodeShapeStyles(settings.nodeShape));
     style[NODE_SHAPE_VARIABLE] = settings.nodeShape;
   } else if (style[NODE_SHAPE_VARIABLE] === undefined) {

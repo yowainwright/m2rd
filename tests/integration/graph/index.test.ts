@@ -12,7 +12,7 @@ import {
   createNodeStyle,
   createPolkaPinPatternImage,
   graphRepository,
-  parseMermaidSvg,
+  parseSequenceSource,
 } from '@/app/graph';
 import type {
   CreateGraphRecordsInput,
@@ -511,7 +511,7 @@ const sequenceSvg = `<svg viewBox="0 0 450 306">
 
 const sequenceDiagramsCases = {
   'translates participants and message actions with row-level lifeline handles': () => {
-    const elements = parseMermaidSvg(sequenceSvg, settings, 'sequence');
+    const elements = parseSequenceSource(sequenceSvg, settings);
     const [firstNode, secondNode, messageAction, selfAction] = elements.nodes;
 
     expect(elements.nodes.map((node) => node.id)).toEqual([
@@ -540,7 +540,7 @@ const sequenceDiagramsCases = {
   },
   'connects the sender through its action to the receiver and puts the arrowhead at the receiver':
     () => {
-      const { edges } = parseMermaidSvg(sequenceSvg, settings, 'sequence');
+      const { edges } = parseSequenceSource(sequenceSvg, settings);
       const [senderSegment, receiverSegment] = edges;
 
       expect(senderSegment).toMatchObject({
@@ -573,7 +573,7 @@ const sequenceDiagramsCases = {
       expect(receiverSegment?.data.sequenceNumber).toBeUndefined();
     },
   'routes a self-message back to a separate handle on the same participant': () => {
-    const { edges } = parseMermaidSvg(sequenceSvg, settings, 'sequence');
+    const { edges } = parseSequenceSource(sequenceSvg, settings);
     const [, , senderSegment, receiverSegment] = edges;
 
     expect(senderSegment).toMatchObject({
@@ -606,7 +606,7 @@ const sequenceDiagramsCases = {
       <line data-et="message" data-id="reply" class="messageLine1" x1="275" x2="75" y1="240" y2="240" marker-end="url(#arrowhead)" />
     </svg>`,
     );
-    const { nodes, edges } = parseMermaidSvg(svg, settings, 'sequence');
+    const { nodes, edges } = parseSequenceSource(svg, settings);
     const [sender, receiver] = edges.slice(-2);
 
     expect(sender).toMatchObject({
@@ -644,7 +644,7 @@ const sequenceDiagramsCases = {
       <rect class="activation1" x="275" y="135" width="10" height="30" />
     </svg>`,
     );
-    const { nodes } = parseMermaidSvg(svg, settings, 'sequence');
+    const { nodes } = parseSequenceSource(svg, settings);
 
     const byId = new Map(nodes.map((node) => [node.id, node]));
     expect(byId.get('note-n0')).toMatchObject({
@@ -677,7 +677,7 @@ describe('sequence diagrams', () => {
       </g>
     </svg>`,
       );
-      const { nodes, edges } = parseMermaidSvg(svg, settings, 'sequence');
+      const { nodes, edges } = parseSequenceSource(svg, settings);
       const frame = nodes.find((node) => node.id === 'frame-control');
 
       expect(frame).toMatchObject({

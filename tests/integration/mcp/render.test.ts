@@ -50,6 +50,25 @@ it.each(fixtures)('packages a consistent %s graph and SVG', async (diagramType, 
   window.close();
 });
 
+it('keeps three disconnected flowchart paths intact', () => {
+  const source = 'flowchart LR; A-->B-->C-->D; E-->F-->G-->H; I-->J-->K';
+  const { elements } = render({ tool: 'graph', source });
+  const pairs = elements.edges.map((edge: { source: string; target: string }) => [
+    edge.source,
+    edge.target,
+  ]);
+  expect(pairs).toEqual([
+    ['A', 'B'],
+    ['B', 'C'],
+    ['C', 'D'],
+    ['E', 'F'],
+    ['F', 'G'],
+    ['G', 'H'],
+    ['I', 'J'],
+    ['J', 'K'],
+  ]);
+});
+
 it('rejects invalid diagram input in a fresh process', () => {
   const job = { tool: 'text', source: 'not Mermaid' };
   expect(() => render(job)).toThrow();

@@ -11,7 +11,7 @@ import {
   updateNodeChanges,
   updateEdgeChanges,
 } from '@/app/utils';
-import { applySettings, parseMermaidSvg } from '@/app/graph';
+import { applySettings, parseSequenceSource } from '@/app/graph';
 import type { GraphElements } from '@/app/graph';
 
 const sequenceSvg = `<svg viewBox="0 0 450 306">
@@ -125,7 +125,7 @@ const acceptingSequenceRendersCases = {
         '<line data-et="message"',
         '<text class="sequenceNumber">7</text><line data-et="message"',
       );
-    const fresh = parseMermaidSvg(changedSvg, DEFAULT_SETTINGS, 'sequence');
+    const fresh = parseSequenceSource(changedSvg, DEFAULT_SETTINGS);
     const context = Object.assign({}, APP_INITIAL_CONTEXT, {
       translation: createTranslation(edited),
     });
@@ -208,7 +208,7 @@ describe('saved sequence upgrades', () => {
 });
 
 function createElements() {
-  return parseMermaidSvg(sequenceSvg, DEFAULT_SETTINGS, 'sequence');
+  return parseSequenceSource(sequenceSvg, DEFAULT_SETTINGS);
 }
 
 function createRecords(elements: GraphElements) {
