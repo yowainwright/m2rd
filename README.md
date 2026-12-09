@@ -10,54 +10,66 @@ m2rd renders Mermaid diagrams in the terminal and browser. With Mermaid, you get
 
 Paste Mermaid into the [web editor](https://jeffry.in/m2rd/), adjust the diagram, and save it locally or download an image. The editor supports flowchart, sequence, state, class, ER, and Gantt diagrams.
 
+[<img src=".github/images/web-editor.png" width="560" alt="Mermaid source beside its flowchart in the browser. Passing tests lead to Merge, and failing tests lead to Revise.">](.github/images/web-editor.png)
+
+<details>
+<summary>See the canvas and styling controls</summary>
+
+[<img src=".github/images/web-controls.png" width="560" alt="The browser editor in canvas focus mode, with the grid enabled and controls for node fill, shape, and edge markers.">](.github/images/web-controls.png)
+
+</details>
+
 To share a diagram, sign in with GitHub and click **Share**. The editor saves a snapshot to an unlisted GitHub Gist and copies a link that a guest can open.
 
 ## CLI
 
-For even faster feedback, if you want to see your diagrams on the fly, you can install with Homebrew:
-
 ```sh
+# Install m2rd with Homebrew.
 brew install yowainwright/tap/m2rd
 ```
 
-From here, you can pipe Mermaid into the viewer:
-
 ```sh
+# Pipe a two-node flowchart into the terminal viewer.
 printf 'flowchart LR\n  A[Hello] --> B[m2rd]\n' | m2rd
 ```
 
-Or you can point the cli at Markdown files to view Mermaid:
-
 ```sh
+# Open a Mermaid file.
 m2rd chart.mmd
+
+# Browse diagrams from two Markdown files in one session.
 m2rd example.md another.md
+
+# Read diagrams from Markdown files directly under docs/.
 m2rd docs/*.md
 ```
 
 Use `n` for the next diagram, `p` for the previous one, and `q` to quit. Arrow keys or `h/j/k/l` scroll the diagram. The viewer requires an interactive terminal and supports flowchart, sequence, and state diagrams.
 
-Export a single diagram to a new SVG file:
+[<img src=".github/images/terminal.png" width="480" alt="The terminal viewer displaying sharing.mmd. The CLI sends “Save diagram” to the API and receives a share link.">](.github/images/terminal.png)
 
 ```sh
+# Export one diagram to a new SVG file.
 m2rd chart.mmd --output chart.svg
-```
 
-Run `m2rd --help` for layout, color, and styleguide options.
+# List layout, color, and styleguide options.
+m2rd --help
+```
 
 ### Unreleased CLI features
 
 The following commands are in the source build. Homebrew v0.0.19 supports the viewer and SVG export. Sharing also requires the matching site and API deployment.
 
-Open a file or quoted Mermaid in the web editor without login:
-
 ```sh
+# Open a local diagram in the web editor without signing in.
 m2rd chart.mmd --open
+
+# Open the web editor with Mermaid source passed directly on the command line.
 m2rd 'flowchart LR; A-->B' --open
 ```
 
-Save a diagram to an unlisted GitHub Gist and print its share link:
-
 ```sh
+# Save the diagram to an unlisted GitHub Gist and print its share link.
 m2rd chart.mmd --share
 ```
 
@@ -76,11 +88,79 @@ Connect a client that supports MCP 2026-07-28 to `https://m2rd-api.jeffry.in/mcp
 
 MCP tools and GitHub saves share a limit of 10 operations per minute and 100 per UTC day per account. Inline SVG display depends on the MCP client.
 
+## Architecture
+
+### Browser editor
+
+```mermaid
+flowchart LR
+    Input[Mermaid editor] --> Workspace[XState workspace]
+    Workspace -->|Source| Renderer[Mermaid renderer]
+    Renderer -->|Nodes and edges| Workspace
+    Workspace --> Canvas[React Flow canvas]
+    Canvas -->|Layout and style edits| Workspace
+    Workspace <-->|Save and restore| Local[(IndexedDB via Dexie)]
+```
+
+### CLI and MCP rendering
+
+```mermaid
+flowchart LR
+    CLI[CLI] --> Text[Terminal renderer]
+    Text --> Viewer[Interactive viewer]
+    CLI -->|--output| SVG[Mermaid SVG export]
+    MCP[MCP server] -->|render_text| Worker[Render worker]
+    MCP -->|create_graph| Worker
+    Worker -->|Text job| Text
+    Worker -->|Graph job| Graph[Editor graph renderer]
+    Worker -->|Graph job| SVG
+```
+
+### Saving and reopening a local diagram
+
+```mermaid
+sequenceDiagram
+    actor Author
+    participant Editor as Browser editor
+    participant Store as IndexedDB via Dexie
+    Author->>Editor: Move a node and click Save
+    Editor->>Store: Save source, graph elements, and view
+    Store-->>Editor: Saved workspace version
+    Author->>Editor: Reopen that version
+    Editor->>Store: Read workspace and version
+    Store-->>Editor: Source and saved layout
+    Editor-->>Author: Display the diagram with the node in place
+```
+
+### Opening a shared diagram as a guest
+
+```mermaid
+sequenceDiagram
+    participant Author as Signed-in editor
+    participant API as m2rd API
+    participant Gist as GitHub Gists
+    participant Guest as Guest editor
+    Author->>API: Share snapshot
+    API->>Gist: Save unlisted Gist
+    Gist-->>API: Gist ID and revision
+    API-->>Author: Link to that revision
+    Note over Guest: Guest opens the link
+    Guest->>API: Request snapshot by ID and revision
+    API->>Gist: Read that revision
+    Gist-->>API: Snapshot
+    API-->>Guest: Snapshot to open in the editor
+```
+
 ## Run locally
 
 ```sh
+# Install the tool versions configured for this project.
 mise install
+
+# Install workspace dependencies.
 pnpm install
+
+# Start the development server.
 pnpm run dev
 ```
 

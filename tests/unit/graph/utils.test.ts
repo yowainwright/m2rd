@@ -40,6 +40,27 @@ const ganttNode = {
   data: { kind: 'gantt-task', status: 'done', style: {}, parts: [{ text: 'Build' }] },
 };
 
+test.each([false, true])('restores flowchart color with the new label width, reset=%s', (reset) => {
+  const saved = { id: 'A', position: { x: 5, y: 10 }, data: { label: 'X' } };
+  const style = { width: 40, backgroundColor: '#123456' };
+  const fresh = { ...saved, data: { label: 'A much longer label' }, style: { width: 180 } };
+  const previous = { nodes: [{ ...saved, style }], edges: [] };
+  const restored = applySavedAppearance({ nodes: [fresh], edges: [] }, previous, reset);
+  expect(restored.nodes[0].style).toMatchObject({ width: 180, backgroundColor: '#123456' });
+});
+
+test('keeps a saved rectangle when a source edit renders the global circle style', () => {
+  const settings = { ...DEFAULT_SETTINGS, nodeShape: 'circle' as const };
+  const style = createNodeStyle(settings);
+  const node = { id: 'A', data: { label: 'X' }, position: { x: 0, y: 0 }, style };
+  const saved = updateSelectedNodes({ nodes: [node], edges: [] }, ['A'], {
+    nodeShape: 'rectangle',
+  });
+  const fresh = { ...node, data: { label: 'Longer label' } };
+  const restored = applySavedAppearance({ nodes: [fresh], edges: [] }, saved);
+  expect(restored.nodes[0].style).toEqual(saved.nodes[0].style);
+});
+
 test.each(['state-node', 'class-node', 'er-node', 'gantt-task', 'gantt-frame'])(
   'reads saved %s appearance from its data instead of outer geometry styles',
   (kind) => {
