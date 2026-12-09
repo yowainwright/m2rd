@@ -1,0 +1,9 @@
+{
+  "increment": false,
+  "git": false,
+  "github": false,
+  "npm": {
+    "publish": true,
+    "publishArgs": ["--access=public", "--ignore-scripts"]
+  }
+}

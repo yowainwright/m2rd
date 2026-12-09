@@ -4,6 +4,7 @@ export interface CliOptions {
   output?: string;
   open?: boolean;
   share?: boolean;
+  yes?: boolean;
 }
 
 export interface CliDiagram {

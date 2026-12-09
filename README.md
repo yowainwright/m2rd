@@ -74,6 +74,7 @@ m2rd chart.mmd --share
 ```
 
 Sharing opens GitHub authorization each time. Credentials stay in memory for that invocation.
+Before contacting the API, the CLI asks: `Send this diagram to m2rd-api.jeffry.in and save a secret GitHub Gist? [Y/n]` Press Enter to continue, or `n` or Ctrl+C to cancel. Use `--share --yes` to skip confirmation in scripts. Piped Mermaid input uses the terminal for confirmation when one is available.
 
 ## MCP (beta)
 

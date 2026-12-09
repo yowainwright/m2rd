@@ -31,6 +31,8 @@ The output must end in .svg and must not already exist. PNG/GIF are not supporte
 Accepts files, stdin, or quoted Mermaid source. Cannot combine with --output or --styleguide.
 
 --share authorizes with GitHub, saves one diagram, and prints its share link.
+Confirms before contacting the API; press Enter for Yes, n or Ctrl+C to cancel.
+--yes (-y) skips confirmation for --share, including in scripts without a terminal.
 Credentials stay in memory; each invocation starts authorization again.
 Cannot combine with --open, --output, or --styleguide.
 

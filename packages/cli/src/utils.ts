@@ -23,6 +23,7 @@ import { svgTheme } from './themes/mermaid/constants';
 import type { CliDiagram, CliOptions, RenderedMermaid } from './types';
 import { shareDiagram } from './auth';
 import { launchBrowser } from './browser';
+import { confirmShare } from './confirm';
 
 export const errorMessage = (cause: unknown): string => {
   if (cause instanceof Error) return cleanText(cause.message);
@@ -318,7 +319,7 @@ const isMarkdown = (path = '') => /\.(md|markdown)$/i.test(extname(path));
 
 const presentDiagrams = (diagrams: CliDiagram[], options: CliOptions) => {
   const web = options.open || options.share;
-  if (web) return presentWebDiagram(diagrams, options.share ?? false);
+  if (web) return presentWebDiagram(diagrams, options);
   if (options.output) {
     if (diagrams.length !== 1)
       return Effect.fail('--output requires exactly one diagram. Provide a single Mermaid block.');
@@ -329,8 +330,9 @@ const presentDiagrams = (diagrams: CliDiagram[], options: CliOptions) => {
   }).pipe(Effect.flatMap((rendered) => presentRenderedDiagrams(rendered, options.ascii)));
 };
 
-const presentWebDiagram = (diagrams: CliDiagram[], share: boolean) =>
+const presentWebDiagram = (diagrams: CliDiagram[], options: CliOptions) =>
   Effect.gen(function* () {
+    const share = options.share ?? false;
     const mode = share ? '--share' : '--open';
     if (diagrams.length !== 1)
       return yield* Effect.fail(
@@ -338,7 +340,11 @@ const presentWebDiagram = (diagrams: CliDiagram[], share: boolean) =>
       );
     const source = diagrams[0].source;
     yield* Effect.tryPromise({ try: () => validateMermaidSource(source), catch: errorMessage });
-    if (share) return yield* shareDiagram(source).pipe(Effect.mapError(errorMessage));
+    if (share) {
+      const accepted = yield* confirmShare(options.yes).pipe(Effect.mapError(errorMessage));
+      if (!accepted) return;
+      return yield* shareDiagram(source).pipe(Effect.mapError(errorMessage));
+    }
     const url = new URL('https://jeffry.in/m2rd/');
     url.hash = new URLSearchParams({ source }).toString();
     process.stderr.write(`If the browser does not open, use this URL:\n${url.href}\n`);

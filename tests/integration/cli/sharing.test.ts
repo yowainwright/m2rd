@@ -36,7 +36,7 @@ const { runCli } = await import('@/packages/cli/src/utils');
 const { listenForAuthorization, closeAuthorizationListener } =
   await import('@/packages/cli/src/auth/utils');
 const source = 'flowchart LR; A[CLI share] --> B[Guest opened]';
-const options = { width: 80, ascii: false, share: true };
+const options = { width: 80, ascii: false, share: true, yes: true };
 const networkFetch = fetch;
 const fixtureFetch = githubGistsFixture(githubFixtureFetch(networkFetch));
 const requests = vi.fn(fixtureFetch);

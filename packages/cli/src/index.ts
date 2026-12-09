@@ -9,6 +9,7 @@ const CLI_OPTIONS = {
   output: { type: 'string', short: 'o' },
   open: { type: 'boolean' },
   share: { type: 'boolean' },
+  yes: { type: 'boolean', short: 'y' },
   styleguide: { type: 'boolean' },
   color: { type: 'boolean' },
   'no-color': { type: 'boolean' },
@@ -52,6 +53,9 @@ function parseOptions() {
   const open = values.open ?? false;
   const styleguide = values.styleguide ?? false;
   const share = values.share ?? false;
+  const yes = values.yes ?? false;
+  const unrelatedYes = yes && !share;
+  if (unrelatedYes) throw new Error('--yes can only be used with --share.');
   const conflictingShare = share && (open || styleguide || values.output);
   if (conflictingShare)
     throw new Error('--share cannot be combined with --open, --output or --styleguide.');
@@ -60,7 +64,7 @@ function parseOptions() {
   const { width, output } = parseRenderOptions(values.width, values.output);
   const paths = positionals.filter((path) => path !== '-');
   const ascii = values.ascii ?? false;
-  return { paths, help: values.help, width, ascii, output, styleguide, open, share };
+  return { paths, help: values.help, width, ascii, output, styleguide, open, share, yes };
 }
 
 function validateInputs(
