@@ -14,7 +14,7 @@ import {
   getNodeFillValue,
   getNodeSurfaceValue,
   getNodeTextValue,
-  parseMermaidSvg,
+  parseSequenceSource,
   updateSelectedEdges,
 } from '@/app/graph';
 import type { GraphElements } from '@/app/graph';
@@ -39,6 +39,27 @@ const ganttNode = {
   style: { width: 150, height: 20 },
   data: { kind: 'gantt-task', status: 'done', style: {}, parts: [{ text: 'Build' }] },
 };
+
+test.each([false, true])('restores flowchart color with the new label width, reset=%s', (reset) => {
+  const saved = { id: 'A', position: { x: 5, y: 10 }, data: { label: 'X' } };
+  const style = { width: 40, backgroundColor: '#123456' };
+  const fresh = { ...saved, data: { label: 'A much longer label' }, style: { width: 180 } };
+  const previous = { nodes: [{ ...saved, style }], edges: [] };
+  const restored = applySavedAppearance({ nodes: [fresh], edges: [] }, previous, reset);
+  expect(restored.nodes[0].style).toMatchObject({ width: 180, backgroundColor: '#123456' });
+});
+
+test('keeps a saved rectangle when a source edit renders the global circle style', () => {
+  const settings = { ...DEFAULT_SETTINGS, nodeShape: 'circle' as const };
+  const style = createNodeStyle(settings);
+  const node = { id: 'A', data: { label: 'X' }, position: { x: 0, y: 0 }, style };
+  const saved = updateSelectedNodes({ nodes: [node], edges: [] }, ['A'], {
+    nodeShape: 'rectangle',
+  });
+  const fresh = { ...node, data: { label: 'Longer label' } };
+  const restored = applySavedAppearance({ nodes: [fresh], edges: [] }, saved);
+  expect(restored.nodes[0].style).toEqual(saved.nodes[0].style);
+});
 
 test.each(['state-node', 'class-node', 'er-node', 'gantt-task', 'gantt-frame'])(
   'reads saved %s appearance from its data instead of outer geometry styles',
@@ -160,7 +181,7 @@ const sequenceAppearanceCases = {
   'removes and restores both bidirectional markers globally without adding an arrow to the action':
     () => {
       const svg = sequenceSvg.replace('marker-end=', 'marker-start="url(#arrowhead)" marker-end=');
-      const original = parseMermaidSvg(svg, DEFAULT_SETTINGS, 'sequence');
+      const original = parseSequenceSource(svg, DEFAULT_SETTINGS);
       const removed = applySettings(original, { edgeMarker: 'none' });
       expect(removed.edges.every((edge) => !edge.markerStart && !edge.markerEnd)).toBe(true);
       const [source, target] = applySettings(removed, { edgeMarker: 'arrow' }).edges;
@@ -172,7 +193,7 @@ const sequenceAppearanceCases = {
   'refreshes arrow direction from Mermaid while retaining saved edge color': () => {
     const original = applySettings(createElements(), { edgeColor: '#123456' });
     const svg = sequenceSvg.replace('marker-end=', 'marker-start=');
-    const fresh = parseMermaidSvg(svg, DEFAULT_SETTINGS, 'sequence');
+    const fresh = parseSequenceSource(svg, DEFAULT_SETTINGS);
     const [source, target] = applySavedAppearance(fresh, original).edges;
 
     expect(source.markerStart).toEqual({ type: 'arrowclosed', color: '#123456' });
@@ -247,7 +268,7 @@ describe('sequence appearance', () => {
 
 function expectSelectedMarker(edgeMarker: 'none' | 'arrow' | 'arrowclosed') {
   const svg = sequenceSvg.replace('marker-end=', 'marker-start="url(#arrowhead)" marker-end=');
-  const original = parseMermaidSvg(svg, DEFAULT_SETTINGS, 'sequence');
+  const original = parseSequenceSource(svg, DEFAULT_SETTINGS);
   const edited = updateSelectedEdges(original, ['message-i0-source'], { edgeMarker });
   const recolored = updateSelectedEdges(edited, ['message-i0-source'], {
     edgeColor: '#123456',
@@ -309,5 +330,5 @@ function expectSequenceStyleReset(resetLayout: boolean) {
 }
 
 function createElements() {
-  return parseMermaidSvg(sequenceSvg, DEFAULT_SETTINGS, 'sequence');
+  return parseSequenceSource(sequenceSvg, DEFAULT_SETTINGS);
 }

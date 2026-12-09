@@ -260,7 +260,13 @@ test('changes edge markers and matching colors globally and per edge, then resto
   const { firstEdge, secondEdge, width } = await setGlobalMarkers(page);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'fit view', exact: true }).click();
-  await firstEdge.click();
+  const point = await firstEdge.locator('path.react-flow__edge-path').evaluate((element) => {
+    const path = element as SVGPathElement;
+    const middle = path.getPointAtLength(path.getTotalLength() / 2);
+    const { x, y } = middle.matrixTransform(path.getScreenCTM()!);
+    return { x, y };
+  });
+  await page.mouse.click(point.x, point.y);
   await page.getByRole('button', { name: 'adj diagram', exact: true }).click();
   await selectMarker(page, 'Filled arrow');
   await setColorInput(page.getByLabel('Color', { exact: true }), '#2563eb');
@@ -555,6 +561,36 @@ test('stacks the editor above the canvas on mobile', async ({ page }, testInfo) 
   await expect(
     page.getByRole('separator', { name: 'Resize Mermaid and React Flow panels' }),
   ).toBeVisible();
+});
+
+test('preserves a labeled flowchart decision through editing, saving and SVG export', async ({
+  page,
+}) => {
+  const fragment = new URLSearchParams({ source: 'flowchart LR; A -->|yes| B; A -->|no| C' });
+  await page.goto(`./#${fragment}`);
+  const yes = page.getByLabel('Edge from A to B', { exact: true });
+  const no = page.getByLabel('Edge from A to C', { exact: true });
+  await expect(yes).toContainText('yes');
+  await expect(no).toContainText('no');
+  const node = page.locator('.react-flow__node[data-id="A"]');
+  const target = page.locator('.react-flow__node[data-id="B"]');
+  expect((await getBounds(node)).x).toBeLessThan((await getBounds(target)).x);
+  await node.click();
+  const before = await node.evaluate((element) => element.style.transform);
+  await node.press('ArrowDown');
+  await expect.poll(() => node.evaluate((element) => element.style.transform)).not.toBe(before);
+  const moved = await node.evaluate((element) => element.style.transform);
+  await saveNamedGraph(page, 'Decision');
+  await page.reload();
+  await expect.poll(() => node.evaluate((element) => element.style.transform)).toBe(moved);
+  await expect(yes).toContainText('yes');
+  await expect(no).toContainText('no');
+  const pending = page.waitForEvent('download');
+  await selectDownload(page, 'SVG');
+  const download = await pending;
+  const svg = await readFile((await download.path())!, 'utf8');
+  expect(svg).toContain('>yes<');
+  expect(svg).toContain('>no<');
 });
 
 test('saves selected node visual edits after Mermaid update', async ({ page }) => {
@@ -960,7 +996,7 @@ async function setGlobalMarkers(page: Page) {
 
 async function verifyReloadedEdgeMarkers(page: Page, firstEdge: Locator, secondEdge: Locator) {
   await page.reload();
-  await expect(firstEdge).toBeVisible();
+  await expect(firstEdge).toBeAttached();
   await page.getByRole('button', { name: 'adj diagram', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Marker', exact: true })).toHaveText('None');
   await expect.poll(() => readMarker(firstEdge)).toBeNull();

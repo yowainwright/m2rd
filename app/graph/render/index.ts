@@ -2,9 +2,10 @@ import mermaid from 'mermaid';
 import { renderClassDiagram } from '../class';
 import { GRAPH_DIAGRAM_TYPES } from '../constants';
 import { renderErDiagram } from '../er';
+import { renderFlowchart } from '../flowchart';
 import { renderGanttDiagram } from '../gantt';
 import { renderStateDiagram } from '../state';
-import { parseMermaidSvg } from '../svg';
+import { parseSequenceSource } from '../svg';
 import {
   GraphRenderError,
   type GraphDiagramType,
@@ -37,19 +38,20 @@ export const renderGraph = async (
   const parsed = await mermaid.parse(source);
   const detectedType = getSupportedDiagramType(parsed.diagramType);
   const nativeRenderer = {
+    flowchart: renderFlowchart,
     stateDiagram: renderStateDiagram,
     classDiagram: renderClassDiagram,
     er: renderErDiagram,
     gantt: renderGanttDiagram,
   };
-  const isNative = detectedType !== 'flowchart' && detectedType !== 'sequence';
+  const isNative = detectedType !== 'sequence';
   if (isNative) {
     const elements = await nativeRenderer[detectedType](id, source, settings);
     return { diagramType: detectedType, elements } satisfies GraphRenderResult;
   }
   const result = await mermaid.render(id, source);
   const diagramType = getSupportedDiagramType(result.diagramType);
-  const elements = parseMermaidSvg(result.svg, settings, diagramType, svgDocument);
+  const elements = parseSequenceSource(result.svg, settings, svgDocument);
   return { diagramType, elements } satisfies GraphRenderResult;
 };
 

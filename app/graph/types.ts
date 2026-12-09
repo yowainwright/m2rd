@@ -37,8 +37,6 @@ export type NodeShape = GraphTranslationSettings['nodeShape'];
 export type NodeShadow = GraphTranslationSettings['nodeShadow'];
 export type NodeSurface = GraphTranslationSettings['nodeSurface'];
 
-export type FlowNodeRecord = { domId: string; id: string; label: string };
-
 export type SequenceActivation = {
   height: number;
   width: number;

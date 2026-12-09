@@ -387,7 +387,7 @@ export const applySavedAppearance = (
       return applyNodeStyle(Object.assign({}, node, { selected }), getNodeAppearanceStyle(saved));
     }
     const { selected } = saved;
-    const style = getNodeAppearanceStyle(saved);
+    const style = getRestoredNodeStyle(node, saved);
     const isLegacySequence =
       SEQUENCE_NODE_KINDS.has(saved.data?.kind) && saved.data.styleVersion !== 1;
     const changedStateShape =
@@ -400,6 +400,17 @@ export const applySavedAppearance = (
   });
   const edges = elements.edges.map((edge) => restoreEdgeAppearance(edge, savedEdges));
   return { nodes, edges };
+};
+
+const getRestoredNodeStyle = (node: Node, saved: Node) => {
+  const style = getNodeAppearanceStyle(saved);
+  const width = node.style?.width;
+  if (node.data?.kind) return style;
+  if (!style) return node.style;
+  if (typeof width !== 'number') return style;
+  const shape = getNodeShape(style, DEFAULT_SETTINGS.nodeShape);
+  if (shape !== 'rectangle') return style;
+  return Object.assign({}, style, { width });
 };
 
 const getGradientDirection = (direction: GradientDirection) => {
@@ -431,7 +442,7 @@ const createNodeStyleUpdate = (node: Node, settings: Partial<TranslationSettings
   if (settings.nodeShadow !== undefined) style.boxShadow = getNodeShadow(settings.nodeShadow);
   Object.assign(style, getNodeSurfaceUpdate(nodeAppearanceStyle, settings));
   if (settings.nodeShape !== undefined) {
-    clearNodeShapeStyles(style);
+    if (settings.nodeShape !== currentShape) clearNodeShapeStyles(style);
     Object.assign(style, getNodeShapeStyles(settings.nodeShape));
     style[NODE_SHAPE_VARIABLE] = settings.nodeShape;
   } else if (style[NODE_SHAPE_VARIABLE] === undefined) {
