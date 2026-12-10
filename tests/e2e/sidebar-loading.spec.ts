@@ -60,7 +60,9 @@ test('does not scan ahead after a page containing only cached Gists', async ({ p
   await openSignedInWorkspace(page);
   const navigation = await openSidebar(page);
   await expect(navigation.getByRole('link')).toHaveCount(20);
+  await page.waitForLoadState('networkidle');
   await scrollToEnd(navigation);
+  await expect.poll(() => fixture.pages).toEqual([1, 2]);
   await page.waitForLoadState('networkidle');
   expect(fixture.pages).toEqual([1, 2]);
   await expect(navigation.getByRole('link')).toHaveCount(20);
