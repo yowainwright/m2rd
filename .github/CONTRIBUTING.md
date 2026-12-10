@@ -32,6 +32,15 @@ For bugs, include your m2rd version, browser if relevant, steps to reproduce, an
 
 ## Releases
 
+To publish only the CLI using your npm login:
+
+```sh
+pnpm run cli:publish:dry
+pnpm run cli:publish
+```
+
+Both commands build a standalone package in `packages/cli/dist`. Release-it publishes the current root package version, with an interactive confirmation and npm authentication. This does not bump versions, create Git commits or tags, update Homebrew, or deploy the website. Choose a new root version before publishing changes to an already published version. The dry run previews npm publication without uploading.
+
 Use a clean `main` checkout. Preview with `pnpm run release:dry`, then choose:
 
 - `pnpm run release:patch` for a bug fix

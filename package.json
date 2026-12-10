@@ -23,6 +23,8 @@
     "preview:styleguide": "pnpm run cli:build && node packages/cli/dist/m2rd-cli.mjs --styleguide",
     "cli:build": "pnpm --filter m2rd run build",
     "cli:pack": "pnpm --filter m2rd run pack",
+    "cli:publish": "pnpm run cli:build && cd packages/cli/dist && release-it --config ../.release-it.json",
+    "cli:publish:dry": "pnpm run cli:publish --dry-run",
     "dev": "printf '\\n  App: http://localhost:%s/m2rd/\\n\\n' \"${M2RD_APP_PORT:-54783}\" && next dev --port ${M2RD_APP_PORT:-54783}",
     "server:build": "pnpm --filter m2rd-mcp run build",
     "server:start": "pnpm --filter m2rd-mcp run start",

@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rolldown --config rolldown.config.ts",
+    "build": "node build.ts",
     "pack": "node pack.ts"
   },
   "dependencies": {
+    "@inquirer/confirm": "6.4.0",
     "@xstate/react": "^6.1.0",
     "dompurify": "3.5.1",
     "effect": "^4.1.4",

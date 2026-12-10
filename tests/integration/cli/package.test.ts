@@ -1,13 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -20,8 +12,6 @@ mkdirSync(temporary, { recursive: true });
 
 const directory = mkdtempSync(resolve(temporary, 'cli-package-test-'));
 
-const previousDirectories = buildDirectories();
-
 const installation = resolve(directory, 'install');
 
 const project = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
@@ -29,6 +19,8 @@ const project = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 const installed = resolve(installation, 'node_modules', 'm2rd');
 
 const cli = resolve(installation, 'node_modules/.bin/m2rd');
+
+const distribution = resolve(root, 'packages/cli/dist');
 
 const permissions = [
   '--permission',
@@ -72,6 +64,58 @@ test('installs an npm command without runtime dependencies or lifecycle scripts'
   expect(artifact.bytes).toBeLessThan(10_000_000);
 });
 
+test('leaves a complete public CLI package in dist for release-it', () => {
+  expect(existsSync(resolve(distribution, 'package.json'))).toBe(true);
+  const manifest = JSON.parse(readFileSync(resolve(distribution, 'package.json'), 'utf8'));
+  expect(manifest).toMatchObject({
+    name: 'm2rd',
+    version: project.version,
+    bin: { m2rd: 'm2rd-cli.mjs' },
+  });
+  expect(manifest.private).not.toBe(true);
+  expect(manifest.dependencies ?? {}).toEqual({});
+  [
+    'm2rd-cli.mjs',
+    'xhr-sync-worker.mjs',
+    'OpenSans-Regular.ttf',
+    'THIRD_PARTY_LICENSES.txt',
+  ].forEach((file) => expect(existsSync(resolve(distribution, file))).toBe(true));
+});
+
+test('previews npm publication through release-it without changing package versions', () => {
+  const entry = resolve(root, 'node_modules/release-it/bin/release-it.js');
+  const args = [
+    entry,
+    '--config',
+    '../.release-it.json',
+    '--dry-run',
+    '--ci',
+    '--npm.skipChecks',
+    '--verbose',
+  ];
+  const manifest = readFileSync(resolve(distribution, 'package.json'), 'utf8');
+  const environment = {
+    ...process.env,
+    npm_config_offline: 'true',
+    npm_config_cache: resolve(directory, 'release-cache'),
+    npm_config_update_notifier: 'false',
+  };
+  const result = spawnSync(process.execPath, args, {
+    cwd: distribution,
+    env: environment,
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  const output = result.stderr + result.stdout;
+  expect(result.status, output).toBe(0);
+  expect(output).toContain('npm publish');
+  expect(output).toContain('--dry-run');
+  expect(output).toContain(`currently at ${project.version}`);
+  expect(readFileSync(resolve(distribution, 'package.json'), 'utf8')).toBe(manifest);
+  const source = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
+  expect(source.version).toBe(project.version);
+});
+
 test('ships the font, worker, and third-party license notices', () => {
   expect(readFileSync(resolve(installed, 'OpenSans-Regular.ttf')).length).toBeGreaterThan(0);
   expect(readFileSync(resolve(installed, 'xhr-sync-worker.mjs')).length).toBeGreaterThan(0);
@@ -87,6 +131,21 @@ test('prints help through the installed npm command', () => {
   expect(result.stdout).toContain('--styleguide');
   expect(result.stdout).toContain('--open');
   expect(result.stdout).toContain('--share');
+  expect(result.stdout).toContain('--yes');
+});
+
+test('refuses noninteractive sharing before trying to access the network', () => {
+  const source = 'flowchart LR; A --> B';
+  const result = run(['--share'], source);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('Use --yes to share in scripts.');
+});
+
+test('rejects --yes outside sharing', () => {
+  const result = run(['--yes', '--output', 'unexpected.svg'], 'flowchart LR; A --> B');
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('--yes can only be used with --share.');
+  expect(existsSync(resolve(directory, 'unexpected.svg'))).toBe(false);
 });
 
 test.each([
@@ -125,12 +184,7 @@ test.each([['--open'], ['--output', 'conflict.svg'], ['--styleguide']])(
   },
 );
 
-test('removes the build directory while preserving the tarball', () => {
-  expect(buildDirectories()).toEqual(previousDirectories);
-  expect(existsSync(artifact.path)).toBe(true);
-});
-
-test('removes the build directory when npm pack fails', () => {
+test('preserves the last tarball and publishable dist when npm pack fails', () => {
   const script = resolve(root, 'packages/cli/pack.ts');
   const failureEnv = { ...process.env, PATH: directory };
   const archive = readFileSync(artifact.path);
@@ -144,7 +198,7 @@ test('removes the build directory when npm pack fails', () => {
   expect(result.signal).toBeNull();
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('spawnSync npm ENOENT');
-  expect(buildDirectories()).toEqual(previousDirectories);
+  expect(existsSync(resolve(distribution, 'package.json'))).toBe(true);
   expect(readFileSync(artifact.path).equals(archive)).toBe(true);
 }, 120_000);
 
@@ -199,11 +253,6 @@ test('preserves an existing output file', () => {
   expect(result.stderr).toContain('EEXIST');
   expect(readFileSync(output, 'utf8')).toBe('original');
 });
-
-function buildDirectories() {
-  const entries = readdirSync(temporary);
-  return entries.filter((name) => name.startsWith('cli-package-')).sort();
-}
 
 function install(archive: string) {
   const args = [
