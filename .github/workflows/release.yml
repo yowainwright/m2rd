@@ -1,6 +1,8 @@
 name: Release m2rd
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       increment:
@@ -26,11 +28,12 @@ jobs:
       contents: read
       actions: read
     outputs:
-      sha: ${{ steps.revision.outputs.sha }}
+      sha: ${{ steps.revision.outputs.sha || github.sha }}
       bump: ${{ steps.revision.outputs.bump }}
       tag: ${{ steps.revision.outputs.tag }}
     steps:
       - name: Verify npm deployment is restricted to main
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,7 +50,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Verify deployment revision
+        if: github.event_name == 'push'
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
       - name: Resolve release revision
+        if: github.event_name == 'workflow_dispatch'
         id: revision
         env:
           SOURCE_SHA: ${{ github.sha }}
@@ -79,7 +89,7 @@ jobs:
 
   release:
     needs: [revision, checks]
-    if: needs.revision.outputs.bump == 'true'
+    if: github.event_name == 'workflow_dispatch' && needs.revision.outputs.bump == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -134,7 +144,7 @@ jobs:
   publish:
     needs: [revision, checks, release]
     if: >-
-      ${{ !cancelled() && needs.checks.result == 'success' &&
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.checks.result == 'success' &&
           (needs.release.outputs.tag != '' || needs.revision.outputs.tag != '') &&
           (needs.release.result == 'success' || needs.release.result == 'skipped') }}
     runs-on: ubuntu-24.04
@@ -288,8 +298,10 @@ jobs:
             Release: https://github.com/${{ github.repository }}/releases/tag/${{ needs.publish.outputs.tag }}
 
   deploy:
-    needs: [checks, tap]
-    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.tap.result == 'success' }}
+    needs: [checks, release]
+    if: >-
+      ${{ !cancelled() && needs.checks.result == 'success' &&
+          (needs.release.result == 'success' || needs.release.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
