@@ -255,10 +255,17 @@ const readLayout = (layout: ElkNode, graph: FlowGraph): TerminalLayout => {
   });
   const containers = [layout].concat(positioned);
   const edges = containers.flatMap(containerEdges);
-  const width = layout.width ?? 0;
-  const height = layout.height ?? 0;
+  const points = edges.flatMap(edgeSections).flatMap(({ section }) => sectionPoints(section));
+  const width = routeExtent(points, 'x', layout.width ?? 0);
+  const height = routeExtent(points, 'y', layout.height ?? 0);
   return { id: layout.id, children, edges, width, height };
 };
+
+const sectionPoints = (section: ElkEdgeSection) =>
+  [section.startPoint].concat(section.bendPoints ?? [], [section.endPoint]);
+
+const routeExtent = (points: ElkPoint[], axis: 'x' | 'y', size: number) =>
+  points.reduce((extent, point) => Math.max(extent, Math.round(point[axis]) + 1), size);
 
 const absoluteNodes = (nodes: ElkNode[], x = 0, y = 0): ElkNode[] =>
   nodes.flatMap((node) => {

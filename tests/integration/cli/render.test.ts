@@ -112,3 +112,12 @@ test.each([
     expect(output).toContain(divider);
   },
 );
+
+test.each([
+  { name: 'self-loop', source: 'flowchart TD\n A[Retry] --> A' },
+  { name: 'back edge', source: 'flowchart TD\n A[Start] --> B{Ok?}\n B -->|no| A' },
+  { name: 'state cycle', source: 'stateDiagram-v2\n [*] --> Idle\n Idle --> Busy\n Busy --> Idle' },
+])('keeps the bottom turn of a $name routed along the layout edge', async ({ source }) => {
+  const lines = (await draw(source)).trimEnd().split('\n');
+  expect(lines.at(-1)).toMatch(/└─+┘/u);
+});
