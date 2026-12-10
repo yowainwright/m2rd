@@ -32,6 +32,8 @@ For bugs, include your m2rd version, browser if relevant, steps to reproduce, an
 
 ## Releases
 
+Pushes to `main` run the existing checks and deploy the website through the **Release m2rd** workflow, including `/m2rd/cli.json`. Package publishing and version bumps require a manual release. Website deployment waits for successful checks and any release commit, independently of npm and Homebrew publishing.
+
 To publish only the CLI using your npm login:
 
 ```sh
