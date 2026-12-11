@@ -82,8 +82,8 @@ export const createNodePanel = (node: FlowNode, width: number, ascii: boolean) =
 const readNode = (svg: Document, node: MermaidNode): FlowNode => {
   if (node.isGroup)
     throw new Error(`Subgraph ${node.id} is not supported in this CLI preview yet.`);
-  const element =
-    svg.getElementById(`${MERMAID_RENDER_ID}-${node.domId}`) ?? svg.getElementById(node.domId);
+  const domId = node.domId || node.id;
+  const element = svg.getElementById(`${MERMAID_RENDER_ID}-${domId}`) ?? svg.getElementById(domId);
   if (!element) throw new Error(`Mermaid did not render node ${node.id}.`);
   const label = readLabel(element) || node.id;
   const decision = DECISION_SHAPES.includes(node.shape);

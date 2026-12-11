@@ -2,7 +2,7 @@ import { Schema } from 'effect';
 
 const FLOW_NODE = Schema.Struct({
   id: Schema.String,
-  domId: Schema.String,
+  domId: Schema.optional(Schema.String),
   shape: Schema.String,
   isGroup: Schema.Boolean,
 });
