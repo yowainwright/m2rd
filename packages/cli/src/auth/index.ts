@@ -4,7 +4,7 @@ import {
   UnauthorizedError,
 } from '@modelcontextprotocol/client';
 import type { CallToolResult } from '@modelcontextprotocol/client';
-import { Effect, Schema } from 'effect';
+import { Effect, Exit, Schema } from 'effect';
 import project from '@/package.json' with { type: 'json' };
 import metadata from '@/public/cli.json' with { type: 'json' };
 import {
@@ -13,11 +13,12 @@ import {
   listenForAuthorization,
   sharingError,
 } from './utils';
+import type { Authorization } from './utils';
 
 type ShareSession = {
   client: Client;
   transport: StreamableHTTPClientTransport;
-  callback: Promise<URLSearchParams>;
+  callback: Promise<Authorization>;
   provider: CliOAuthProvider;
   url: URL;
   fetch: typeof fetch;
@@ -89,11 +90,11 @@ const connectSession = (session: ShareSession) =>
 
 const finishAuthorization = (session: ShareSession) =>
   Effect.gen(function* () {
-    const params = yield* Effect.promise(() => session.callback);
+    const callback = yield* Effect.promise(() => session.callback);
     yield* Effect.tryPromise({
-      try: () => session.transport.finishAuth(params),
+      try: () => session.transport.finishAuth(callback.params),
       catch: () => new Error('Sign-in was cancelled, denied, or could not be completed.'),
-    });
+    }).pipe(Effect.onExit((exit) => Effect.sync(() => callback.respond(Exit.isSuccess(exit)))));
     const transport = new StreamableHTTPClientTransport(session.url, {
       authProvider: session.provider,
       fetch: session.fetch,

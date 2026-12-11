@@ -19,13 +19,16 @@ Paste Mermaid into the [web editor](https://jeffry.in/m2rd/), adjust the diagram
 
 </details>
 
-To share a diagram, sign in with GitHub and click **Share**. The editor saves a snapshot to an unlisted GitHub Gist and copies a link that a guest can open.
+Click **Share** to save a snapshot to an unlisted GitHub Gist and copy a link that a guest can open. If you are signed out, the editor opens GitHub sign-in and resumes the save afterward.
 
 ## CLI
 
 ```sh
 # Install m2rd with Homebrew.
 brew install yowainwright/tap/m2rd
+
+# Or install with npm.
+npm install --global @yowainwright/m2rd
 ```
 
 ```sh
@@ -56,9 +59,9 @@ m2rd chart.mmd --output chart.svg
 m2rd --help
 ```
 
-### Unreleased CLI features
+### Open and share diagrams
 
-The following commands are in the source build. Homebrew v0.0.19 supports the viewer and SVG export. Sharing also requires the matching site and API deployment.
+The npm package and source build support these commands. Homebrew v0.0.19 supports the viewer and SVG export.
 
 ```sh
 # Open a local diagram in the web editor without signing in.
@@ -78,9 +81,7 @@ Before contacting the API, the CLI asks: `Send this diagram to m2rd-api.jeffry.i
 
 ## MCP (beta)
 
-m2rd also gives you acces to an mcp.
-
-Connect a client that supports MCP 2026-07-28 to `https://m2rd-api.jeffry.in/mcp` and sign in with GitHub.
+Connect a client that supports MCP 2026-07-28 to `https://m2rd-api.jeffry.in/mcp`. Authorization opens GitHub sign-in when needed, then asks for consent before returning to the client.
 
 | Tool           | Input                                  | Result                                                                            |
 | -------------- | -------------------------------------- | --------------------------------------------------------------------------------- |

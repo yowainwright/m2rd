@@ -226,6 +226,7 @@ it.each([false, true])(
       listRemote: fromPromise(list),
       captureRemote: fromPromise(capture),
       saveRemote: fromPromise<RemoteSaveResult | null, AppContext>(save),
+      authorizeRemote: fromPromise(() => Promise.resolve(undefined)),
     });
     actor.send({ type: 'remote.account' });
     await vi.waitFor(() => expect(actor.getSnapshot().hasTag('listingSnapshots')).toBe(true));
@@ -240,7 +241,9 @@ it.each([false, true])(
     actor.send({ type: 'remote.list' });
     expect(list).toHaveBeenCalledOnce();
     submission.resolve(null);
-    await vi.waitFor(() => expect(actor.getSnapshot().context.remoteError).toContain('Sign in'));
+    await vi.waitFor(() =>
+      expect(actor.getSnapshot().matches({ document: 'signingIn' })).toBe(true),
+    );
     expect(save).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(actor.getSnapshot().matches({ catalog: 'idle' })).toBe(true));
     expect(actor.getSnapshot().context.remoteAccount).toBeNull();

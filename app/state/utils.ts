@@ -36,6 +36,7 @@ import { parseSnapshotLink } from '@/app/graph/snapshot';
 import {
   authClient,
   openWorkspaceSignIn,
+  startGitHubSignIn,
   discardRemoteDraft,
   copyRemoteLink,
   listRemoteSnapshots,
@@ -279,9 +280,7 @@ const documentSetup = layoutSetup.extend({
   actions: {
     clearCatalogError: assign({ catalogError: null }),
     reportCatalogError: assign((_, cause: unknown) => ({ catalogError: toErrorMessage(cause) })),
-    requestRemoteSignIn: assign({
-      remoteError: 'Sign in with GitHub, then retry your pending action.',
-    }),
+    requestRemoteSignIn: raise({ type: 'remote.authorize', resumeSave: true }),
     acceptRemoteDraft: assign(({ context }, output: CaptureOutput) => ({
       ...acceptSavedWorkspace(context, output.records),
       remoteDraft: output.draft,
@@ -546,24 +545,68 @@ export const appSetup = titleSetup.extend({
   },
 });
 
+const signInSetup = setup({
+  types: {} as { context: { error: string | null }; events: { type: 'retry' } },
+  actors: { signIn: fromPromise(() => startGitHubSignIn('/m2rd/')) },
+});
+
+export const SIGN_IN_FORM = signInSetup.createMachine({
+  context: { error: null },
+  initial: 'signingIn',
+  states: {
+    signingIn: {
+      entry: assign({ error: null }),
+      invoke: {
+        src: 'signIn',
+        onError: {
+          target: 'failed',
+          actions: assign(({ event }) => ({ error: toErrorMessage(event.error) })),
+        },
+      },
+    },
+    failed: { on: { retry: 'signingIn' } },
+  },
+});
+
 const authFormSetup = setup({
   types: {} as {
     context: { action: 'allow' | 'deny'; error: string | null };
     events: { type: 'submit'; action: 'allow' | 'deny' };
   },
   actors: {
+    completion: fromPromise(async () => {
+      const completed = new URLSearchParams(window.location.search).get('result') === 'success';
+      if (!completed) return false;
+      const result = await authClient.getSession();
+      const unavailable = result.error || !result.data;
+      if (unavailable) throw new Error('Sign in with GitHub again.');
+      return true;
+    }),
     authorize: fromPromise(async ({ input }: { input: 'allow' | 'deny' }) => {
       const result = await authClient.oauth2.consent({ accept: input === 'allow' });
       if (result.error) throw new Error('The authorization request expired or was rejected.');
-      if (result.data?.url) window.location.assign(result.data.url);
+      const url = result.data?.url;
+      if (!url) throw new Error('The authorization request did not return a redirect URL.');
+      window.location.assign(url);
     }),
   },
 });
 
 export const AUTH_FORM = authFormSetup.createMachine({
   context: { action: 'allow', error: null },
-  initial: 'ready',
+  initial: 'checking',
   states: {
+    checking: {
+      invoke: {
+        src: 'completion',
+        onDone: [{ guard: ({ event }) => event.output, target: 'success' }, { target: 'ready' }],
+        onError: {
+          target: 'ready',
+          actions: assign(({ event }) => ({ error: toErrorMessage(event.error) })),
+        },
+      },
+    },
+    success: { type: 'final' },
     ready: {
       on: {
         submit: {

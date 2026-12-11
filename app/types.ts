@@ -28,6 +28,7 @@ export type RemoteDraft = {
   target?: SnapshotLink;
   forkId?: string;
   reconcileOnly?: boolean;
+  signInAttempted?: boolean;
 };
 export type SharedSnapshot = RemoteSnapshot & { forkedFrom?: SnapshotProvenance; svg?: string };
 export type RemoteAccount = { id: string; image: string | null };

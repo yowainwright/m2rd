@@ -88,7 +88,7 @@ function writeManifest(directory: string) {
 
 function packageManifest() {
   const project = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const { name } = require('./package.json');
+  const name = '@yowainwright/m2rd';
   const { version, description, author, license, repository } = project;
   return {
     name,

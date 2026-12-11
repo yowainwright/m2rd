@@ -4,13 +4,19 @@ import { Effect } from 'effect';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/app/graph/constants';
 import { graphRepository } from '@/app/graph';
-import { listRemoteSnapshots, loadInitialWorkspace, restoreWorkspace } from '@/app/utils';
+import {
+  listRemoteSnapshots,
+  loadInitialWorkspace,
+  restoreWorkspace,
+  submitRemoteDraft,
+} from '@/app/utils';
 import {
   cacheRemoteSnapshot,
   readRemoteSnapshot,
   completeRemoteDraft,
   listWorkspaceSummaries,
   readInitialRecords,
+  remoteDrafts,
 } from '@/app/graph/repository';
 import { decodeSnapshot, encodeSnapshot } from '@/app/graph/snapshot';
 import type { CreateGraphRecordsInput } from '@/app/graph';
@@ -32,6 +38,25 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await clearWorkspaces();
+});
+
+it('stops automatic sign-in after a pending save was already authorized', async () => {
+  const draft = {
+    saveId: 'pending',
+    workspaceId: 'workspace',
+    snapshot: '{}',
+    signInAttempted: true,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(null, { status: 401 }))),
+  );
+  try {
+    await expect(submitRemoteDraft(draft, signal)).rejects.toThrow('Allow cookies for the API');
+    expect(await remoteDrafts.get(draft.saveId)).toEqual(draft);
+  } finally {
+    await remoteDrafts.delete(draft.saveId);
+  }
 });
 
 it('preserves a source fragment when initialization is interrupted during storage access', async () => {

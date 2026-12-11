@@ -24,7 +24,7 @@ function pack(directory: string) {
   mkdirSync(temporary, { recursive: true });
   const result = execFileSync('npm', npmArgs, { cwd: directory, encoding: 'utf8' });
   const artifacts = JSON.parse(result);
-  const artifact = artifacts[0] ?? artifacts.m2rd;
+  const artifact = artifacts[0] ?? artifacts['@yowainwright/m2rd'];
   const path = resolve(temporary, artifact.filename);
   const summary = { path, bytes: artifact.size, unpackedBytes: artifact.unpackedSize };
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);

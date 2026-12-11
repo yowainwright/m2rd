@@ -136,6 +136,11 @@ export const submitRemoteDraft = async (
   });
   if (response.status === 401) {
     await remoteDrafts.put(draft);
+    if (draft.signInAttempted) {
+      throw new Error(
+        'GitHub sign-in did not authorize sharing. Allow cookies for the API, then retry.',
+      );
+    }
     return null;
   }
   const data = await response.json();
@@ -160,6 +165,24 @@ export const discardRemoteDraft = (draft: RemoteDraft | null) =>
     catch: storageError,
   });
 
+export const startGitHubSignIn = async (fallback: string) => {
+  const params = new URLSearchParams(window.location.search);
+  const path = getSafeSignInReturn(params.get('returnTo') ?? fallback);
+  const callbackURL = window.location.origin + path;
+  const errorCallbackURL = window.location.origin + signInCancelPath(path);
+  const result = await authClient.signIn.social({
+    provider: 'github',
+    callbackURL,
+    errorCallbackURL,
+    disableRedirect: true,
+  });
+  const message = result.error?.message ?? 'GitHub sign-in could not be started.';
+  if (result.error) throw new Error(message);
+  const url = result.data?.url;
+  if (!url) throw new Error('GitHub did not return a sign-in URL.');
+  window.location.assign(url);
+};
+
 export const openWorkspaceSignIn = (context: AppContext, resumeSave: boolean) =>
   Effect.gen(function* () {
     const draft = context.remoteDraft;
@@ -172,8 +195,12 @@ export const openWorkspaceSignIn = (context: AppContext, resumeSave: boolean) =>
     }
     yield* saveWorkspace(current);
     const path = resumeSave && draft ? `/m2rd/?save=${draft.saveId}` : window.location.pathname;
+    const pending = resumeSave ? draft : null;
     yield* Effect.tryPromise({
-      try: () => startGitHubSignIn(path),
+      try: async () => {
+        if (pending) await remoteDrafts.put({ ...pending, signInAttempted: true });
+        await startGitHubSignIn(path);
+      },
       catch: (cause) => new Error(`GitHub sign-in: ${toErrorMessage(cause)}`, { cause }),
     });
   });
@@ -572,23 +599,6 @@ const importListedSnapshot = async (link: AccountSnapshot, signal: AbortSignal) 
   const records = await cacheRemoteSnapshot(snapshot, shared, signal, GRAPH_WORKSPACE_LIMIT);
   if (!records) return null;
   return Object.assign({}, records.workspace, { shared: { gistId, revision } });
-};
-
-const startGitHubSignIn = async (fallback: string) => {
-  const params = new URLSearchParams(window.location.search);
-  const path = getSafeSignInReturn(params.get('returnTo') ?? fallback);
-  const callbackURL = window.location.origin + path;
-  const errorCallbackURL = window.location.origin + signInCancelPath(path);
-  const result = await authClient.signIn.social({
-    provider: 'github',
-    callbackURL,
-    errorCallbackURL,
-    disableRedirect: true,
-  });
-  const message = result.error?.message ?? 'GitHub sign-in could not be started.';
-  if (result.error) throw new Error(message);
-  if (!result.data?.url) throw new Error('GitHub did not return a sign-in URL.');
-  window.location.assign(result.data.url);
 };
 
 const signInCancelPath = (path: string) => {

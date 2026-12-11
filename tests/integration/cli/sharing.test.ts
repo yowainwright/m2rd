@@ -40,6 +40,11 @@ const options = { width: 80, ascii: false, share: true, yes: true };
 const networkFetch = fetch;
 const fixtureFetch = githubGistsFixture(githubFixtureFetch(networkFetch));
 const requests = vi.fn(fixtureFetch);
+const requestCallback = vi.fn((callback: URL) =>
+  fetch(callback, { redirect: 'manual' }).catch(
+    (cause: unknown) => new Error('The authorization callback failed.', { cause }),
+  ),
+);
 let fixture: Awaited<ReturnType<typeof startAuthFixture>>;
 let cookie: string;
 
@@ -54,7 +59,10 @@ beforeAll(async () => {
 
 beforeEach(() => vi.spyOn(process.stderr, 'write').mockReturnValue(true));
 
-afterEach(() => {
+afterEach(async () => {
+  const callbacks = requestCallback.mock.results.map((result) => result.value);
+  await Promise.allSettled(callbacks);
+  requestCallback.mockClear();
   vi.restoreAllMocks();
   open.mockReset();
   requests.mockClear();
@@ -71,6 +79,10 @@ test('authorizes through native CIMD and prints a guest-openable saved link', as
   open.mockImplementation((url) => authorize(url, true));
   const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   await Effect.runPromise(runCli([source], options));
+  const callback = await requestCallback.mock.results[0].value;
+  if (callback instanceof Error) throw callback;
+  expect(callback.status).toBe(303);
+  expect(callback.headers.get('location')).toBe('https://jeffry.in/m2rd/consent/?result=success');
   const printed = output.mock.calls
     .map(([text]) => String(text))
     .join('')
@@ -90,6 +102,21 @@ test('does not save or print a link when authorization is denied', async () => {
   await expect(Effect.runPromise(runCli([source], options))).rejects.toThrow(/cancelled|denied/);
   expect(output).not.toHaveBeenCalled();
   expect(requests.mock.calls.filter(isGistCreation)).toHaveLength(0);
+}, 30_000);
+
+test('does not report success when the token exchange fails', async () => {
+  requests.mockImplementation((input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname === '/api/auth/oauth2/token') {
+      return Promise.resolve(Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    }
+    return fixtureFetch(input, init);
+  });
+  open.mockImplementation((url) => authorize(url, true));
+  await expect(Effect.runPromise(runCli([source], options))).rejects.toThrow(
+    'could not be completed',
+  );
+  expect(await requestCallback.mock.results[0].value).toMatchObject({ status: 400 });
 }, 30_000);
 
 test.each([
@@ -150,7 +177,7 @@ test.each(['wrong', 'duplicate'])(
       if (kind === 'wrong') invalid.searchParams.set('state', 'wrong');
       else invalid.searchParams.append('state', 'duplicate');
       expect((await fetch(invalid)).status).toBe(400);
-      await fetch(callback);
+      requestCallback(callback);
     });
     const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     await Effect.runPromise(runCli([source], options));
@@ -166,7 +193,7 @@ test('rejects an issuer mismatch without displaying callback error text', async 
     callback.searchParams.set('iss', 'https://wrong-issuer.test');
     callback.searchParams.set('error', 'access_denied');
     callback.searchParams.set('error_description', 'untrusted callback text');
-    await fetch(callback);
+    requestCallback(callback);
   });
   const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   const result = Effect.runPromise(runCli([source], options));
@@ -230,8 +257,11 @@ test('rejects a malformed callback request and still accepts a valid redirect', 
     const callback = new URL(listener.redirectUrl);
     callback.searchParams.set('state', listener.state);
     callback.searchParams.set('error', 'access_denied');
-    await fetch(callback);
-    expect((await listener.callback).get('error')).toBe('access_denied');
+    const callbackResponse = fetch(callback);
+    const authorization = await listener.callback;
+    authorization.respond(false);
+    await callbackResponse;
+    expect(authorization.params.get('error')).toBe('access_denied');
   } finally {
     request.destroy();
     await closeAuthorizationListener(listener.server);
@@ -281,7 +311,7 @@ test('accepts manual authorization after a browser launcher fails', async () => 
 
 const authorize = async (address: string, accept: boolean) => {
   const callback = await authorizationCallback(address, accept);
-  await fetch(callback);
+  requestCallback(callback);
 };
 
 const authorizationCallback = async (address: string, accept: boolean) => {

@@ -187,11 +187,9 @@ function AccountSignIn() {
 
 function RemoteControl() {
   const { send } = AppContext.useActorRef();
-  const account = AppContext.useSelector((state) => state.context.remoteAccount);
   const saving = AppContext.useSelector((state) => state.hasTag('remoteSaving'));
   const canSave = AppContext.useSelector((state) => state.can({ type: 'remote.save' }));
   const share = () => send({ type: 'remote.save' });
-  if (!account) return null;
   return (
     <>
       <Tooltip>
