@@ -16,7 +16,7 @@ const installation = resolve(directory, 'install');
 
 const project = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 
-const installed = resolve(installation, 'node_modules', 'm2rd');
+const installed = resolve(installation, 'node_modules', '@yowainwright/m2rd');
 
 const cli = resolve(installation, 'node_modules/.bin/m2rd');
 
@@ -53,7 +53,7 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 test('installs an npm command without runtime dependencies or lifecycle scripts', () => {
   const manifest = JSON.parse(readFileSync(resolve(installed, 'package.json'), 'utf8'));
-  expect(manifest.name).toBe('m2rd');
+  expect(manifest.name).toBe('@yowainwright/m2rd');
   expect(manifest.version).toBe(project.version);
   expect(manifest.private).not.toBe(true);
   expect(manifest.dependencies ?? {}).toEqual({});
@@ -68,7 +68,7 @@ test('leaves a complete public CLI package in dist for release-it', () => {
   expect(existsSync(resolve(distribution, 'package.json'))).toBe(true);
   const manifest = JSON.parse(readFileSync(resolve(distribution, 'package.json'), 'utf8'));
   expect(manifest).toMatchObject({
-    name: 'm2rd',
+    name: '@yowainwright/m2rd',
     version: project.version,
     bin: { m2rd: 'm2rd-cli.mjs' },
   });

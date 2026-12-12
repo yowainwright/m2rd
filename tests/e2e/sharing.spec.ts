@@ -14,6 +14,13 @@ test('opens fragment Mermaid as a guest without saving a diagram', async ({ page
   await expect(page).not.toHaveURL(/#/);
 });
 
+test('signs in a guest and finishes sharing', async ({ page }) => {
+  await stubGitHub(page, 902);
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(page.getByText('Link copied', { exact: true })).toBeVisible();
+});
+
 [
   { name: 'desktop', viewport: { width: 1440, height: 900 } },
   { name: 'mobile', viewport: { width: 320, height: 640 } },
@@ -61,7 +68,7 @@ test('shows the standard Avatar fallback when the GitHub image fails', async ({
     await error.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await expect(page.locator('.cm-content')).toContainText('Preserved sign-in edit');
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
     await page.reload();
     await expect(page.locator('.cm-content')).toContainText('Preserved sign-in edit');
   });
@@ -304,10 +311,7 @@ test('keeps newer edits through a delayed unauthorized save and sign-in', async 
   } finally {
     release.resolve();
   }
-  const error = page.getByRole('dialog', { name: 'GitHub error', exact: true });
-  await expect(error).toContainText('Sign in with GitHub');
-  await error.getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await signInGitHub(page);
+  await expect(page).toHaveURL(/\?save=/);
   await expect(page.locator('.react-flow__node').filter({ hasText: 'Newer edit' })).toHaveCount(1);
   await expect(page.locator('.cm-content')).toContainText('Newer edit');
   await page.reload();
@@ -332,6 +336,9 @@ test('discards an unconfirmed save after warning and shares the current edits wi
   await replaceMermaid(page, 'Unconfirmed edit');
   const previousSaveId = await failNextGitHubSave(page);
   await page.reload();
+  await expect(
+    page.locator('.react-flow__node').filter({ hasText: 'Unconfirmed edit' }),
+  ).toHaveCount(1);
   await replaceMermaid(page, 'Restarted edit');
   const retry = await saveToGitHub(page);
   expect(retry.status()).toBe(409);
@@ -360,7 +367,7 @@ async function checkAccountControls({ page }: { page: Page }, testInfo: TestInfo
   });
   await page.goto('./');
   await replaceMermaid(page, 'Account-only edit');
-  await expect(page.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
   await expect(page.getByRole('menuitem')).toHaveText(['github signin']);
   await page.getByRole('menuitem', { name: 'github signin', exact: true }).press('Enter');
@@ -383,7 +390,7 @@ async function checkAccountControls({ page }: { page: Page }, testInfo: TestInfo
   await page.screenshot({ path: testInfo.outputPath('account-dropdown.png') });
   await page.getByRole('menuitem', { name: 'signout', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(share).toHaveCount(0);
+  await expect(share).toBeVisible();
   await expect(page.locator('.cm-content')).toContainText('Account-only edit');
 }
 

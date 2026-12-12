@@ -20,10 +20,14 @@ type Credentials = {
   verifier?: string;
 };
 type CredentialUpdate = { type: 'update'; value: Partial<Credentials> };
+export type Authorization = {
+  params: URLSearchParams;
+  respond: (authorized: boolean) => void;
+};
 type Callback = {
   redirectUrl: string;
   state: string;
-  resolve: (params: URLSearchParams) => void;
+  resolve: (authorization: Authorization) => void;
 };
 
 export class CliOAuthProvider implements OAuthClientProvider {
@@ -115,7 +119,7 @@ const credentials = fromTransition(
 
 export const listenForAuthorization = async () => {
   const state = randomBytes(32).toString('base64url');
-  const callback = Promise.withResolvers<URLSearchParams>();
+  const callback = Promise.withResolvers<Authorization>();
   const server = createServer((request, response) => {
     const redirectUrl = callbackAddress(server);
     const input = { redirectUrl, state, resolve: callback.resolve };
@@ -171,9 +175,24 @@ const receiveCallback = (
     response.writeHead(400).end('Invalid authorization callback.');
     return;
   }
-  response.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
-  response.end('Return to your terminal to continue.');
-  resolve(url.searchParams);
+  const respond = (authorized: boolean) => respondToAuthorization(response, authorized);
+  resolve({ params: url.searchParams, respond });
+};
+
+const respondToAuthorization = (response: ServerResponse, authorized: boolean) => {
+  if (!authorized) {
+    response.writeHead(400, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+    response.end('Sign-in was cancelled, denied, or could not be completed.');
+    return;
+  }
+  const origin = process.env.M2RD_FRONTEND_ORIGIN ?? metadata.client_uri;
+  const location = new URL('/m2rd/consent/?result=success', origin).href;
+  response.writeHead(303, {
+    Location: location,
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+  });
+  response.end();
 };
 
 const matchesState = (params: URLSearchParams, state: string) => {

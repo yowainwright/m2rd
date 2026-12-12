@@ -10,23 +10,19 @@ import {
 } from '../integration/auth/utils';
 import { githubGistsFixture } from '../integration/github/utils';
 
-test('continues MCP authorization through the editor sign-in dropdown and consent page', async ({
-  page,
-}) => {
+test('continues MCP authorization through GitHub sign-in and consent', async ({ page }) => {
   const fixture = await startAuthFixture();
   const networkFetch = globalThis.fetch;
   globalThis.fetch = githubFixtureFetch(networkFetch, 909);
   try {
     const authorization = await createBrowserAuthorization(fixture);
-    await routeBrowserAuth(page, fixture.origin);
+    const handoff = await routeBrowserAuth(page, fixture.origin);
     await page.goto(`${fixture.origin}/api/auth/oauth2/authorize?${authorization.params}`);
-    await expect(page).toHaveURL(/\/m2rd\/\?/);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'github signin', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Allow access to m2rd?' })).toBeVisible();
     await page.getByRole('button', { name: 'Allow', exact: true }).click();
-    await expect(page).toHaveURL(/\/callback\?/);
-    const callback = new URL(page.url());
+    await expect(page.getByRole('heading', { name: 'Success.', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/m2rd\/consent\/\?result=success$/);
+    const callback = await handoff.callback;
     const code = callback.searchParams.get('code') ?? '';
     expect(code).not.toBe('');
     expect(callback.searchParams.get('state')).toBe('fixture-state');
@@ -101,6 +97,7 @@ const createBrowserAuthorization = async (
 };
 
 const routeBrowserAuth = async (page: Page, origin: string) => {
+  const callback = Promise.withResolvers<URL>();
   await page.route('**/api/auth/**', async (route) => {
     const request = new URL(route.request().url());
     const url = new URL(request.pathname + request.search, origin).href;
@@ -114,5 +111,9 @@ const routeBrowserAuth = async (page: Page, origin: string) => {
     callback.searchParams.set('state', request.searchParams.get('state') ?? '');
     return route.fulfill({ status: 302, headers: { Location: callback.href } });
   });
-  await page.route('**/callback?**', (route) => route.fulfill({ body: 'Authorized' }));
+  await page.route('**/callback?**', (route) => {
+    callback.resolve(new URL(route.request().url()));
+    return route.fulfill({ status: 303, headers: { Location: '/m2rd/consent/?result=success' } });
+  });
+  return { callback: callback.promise };
 };

@@ -1138,8 +1138,8 @@ async function expectHeaderActions(page: Page, header: Locator) {
   const actions = header
     .locator('button[aria-label]:not([aria-label^="Change diagram type"])')
     .filter({ has: page.locator('svg') });
-  await expect(actions).toHaveCount(2);
-  expect(await actions.allTextContents()).toEqual(['', '']);
+  await expect(actions).toHaveCount(3);
+  expect(await actions.allTextContents()).toEqual(['', '', '']);
   const classes = await actions.evaluateAll((buttons) => buttons.map((button) => button.className));
   expect(
     classes.every((value) => {
@@ -1187,6 +1187,7 @@ async function expectHeaderActionNames(header: Locator) {
     'Rename graph',
     'Save',
     'Sign in',
+    'Share',
     'Download',
     'Delete',
   ]);

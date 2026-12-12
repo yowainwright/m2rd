@@ -186,7 +186,7 @@ jobs:
       - name: Verify tag matches package version
         run: |
           test "${TAG#v}" = "$(node -p 'require("./package.json").version')"
-          echo "ASSET=m2rd-${TAG#v}.tgz" >> "$GITHUB_ENV"
+          echo "ASSET=yowainwright-m2rd-${TAG#v}.tgz" >> "$GITHUB_ENV"
 
       - name: Pack CLI tarball
         run: pnpm run cli:pack
@@ -230,14 +230,14 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#v}"
-          asset="m2rd-$version.tgz"
+          asset="yowainwright-m2rd-$version.tgz"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset"
           gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
             --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           tar -xOf "$asset" package/package.json | jq -e --arg version "$version" \
-            '.name == "m2rd" and .version == $version and .bin.m2rd == "m2rd-cli.mjs"'
-          status=$(curl -sS -o metadata.json -w '%{http_code}' "https://registry.npmjs.org/m2rd/$version")
+            '.name == "@yowainwright/m2rd" and .version == $version and .bin.m2rd == "m2rd-cli.mjs"'
+          status=$(curl -sS -o metadata.json -w '%{http_code}' "https://registry.npmjs.org/@yowainwright%2Fm2rd/$version")
           case "$status" in
             404) npm publish "./$asset" --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org ;;
             200) test "$(jq -er .dist.integrity metadata.json)" = "sha512-$(openssl dgst -sha512 -binary "$asset" | openssl base64 -A)" ;;
@@ -267,7 +267,7 @@ jobs:
       - name: Update formula
         run: |
           VERSION="${TAG#v}"
-          ASSET="m2rd-${VERSION}.tgz"
+          ASSET="yowainwright-m2rd-${VERSION}.tgz"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET"
           gh attestation verify "$ASSET" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \

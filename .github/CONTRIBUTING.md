@@ -51,11 +51,11 @@ Use a clean `main` checkout. Preview with `pnpm run release:dry`, then choose:
 
 The [release workflow](workflows/release.yml) tests and publishes to GitHub Releases and npm, opens a Homebrew formula PR, and deploys the website. Merge the tap PR to update Homebrew.
 
-Publishing needs ownership of `m2rd`, a GitHub environment named `npm` restricted to `main`, and [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/). Require two-factor authentication and disallow tokens. `HOMEBREW_TAP_TOKEN` needs contents and pull-request write access to the tap.
+Publishing needs ownership of `@yowainwright/m2rd`, a GitHub environment named `npm` restricted to `main`, and [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/). Require two-factor authentication and disallow tokens. `HOMEBREW_TAP_TOKEN` needs contents and pull-request write access to the tap.
 
 ```sh
-npm trust github m2rd --repo yowainwright/m2rd --file release.yml --env npm --allow-publish
-npm trust list m2rd
+npm trust github @yowainwright/m2rd --repo yowainwright/m2rd --file release.yml --env npm --allow-publish
+npm trust list @yowainwright/m2rd
 ```
 
 ## Run the API
