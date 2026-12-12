@@ -1,6 +1,6 @@
 {
   "name": "m2rd-root",
-  "version": "0.0.19",
+  "version": "0.1.0",
   "private": true,
   "description": "m2rd — Mermaid to React Diagrams",
   "author": "Jeff Wainwright <me@jeffry.in> (https://jeffry.in)",
