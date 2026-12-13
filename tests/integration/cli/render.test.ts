@@ -121,3 +121,12 @@ test.each([
   const lines = (await draw(source)).trimEnd().split('\n');
   expect(lines.at(-1)).toMatch(/└─+┘/u);
 });
+
+test.each([
+  { id: 'one', source: 'flowchart TD\n subgraph one [Group]\n A --> B\n end\n B --> C' },
+  { id: 'two', source: 'flowchart TD\n A --> B\n subgraph two\n C\n end' },
+])('reports subgraph $id as unsupported instead of a schema error', async ({ id, source }) => {
+  await expect(draw(source)).rejects.toThrow(
+    `Subgraph ${id} is not supported in this CLI preview yet.`,
+  );
+});
