@@ -50,11 +50,13 @@ const offsetEdge = (edge: ElkExtendedEdge, x: number, y: number): ElkExtendedEdg
   return Object.assign({}, edge, { sections, labels });
 };
 
-const offsetSection = (section: ElkEdgeSection, x: number, y: number) => {
-  const shift = (point: ElkPoint): ElkPoint => ({ x: point.x + x, y: point.y + y });
-  const startPoint = shift(section.startPoint);
-  const endPoint = shift(section.endPoint);
-  const bendPoints = section.bendPoints?.map(shift);
+const offsetSection = (section: ElkEdgeSection, x: number, y: number) =>
+  mapSection(section, (point) => ({ x: point.x + x, y: point.y + y }));
+
+const mapSection = (section: ElkEdgeSection, move: (point: ElkPoint) => ElkPoint) => {
+  const startPoint = move(section.startPoint);
+  const endPoint = move(section.endPoint);
+  const bendPoints = section.bendPoints?.map(move);
   return Object.assign({}, section, { startPoint, endPoint, bendPoints });
 };
 
@@ -258,7 +260,37 @@ const readLayout = (layout: ElkNode, graph: FlowGraph): TerminalLayout => {
   const points = edges.flatMap(edgeSections).flatMap(({ section }) => sectionPoints(section));
   const width = routeExtent(points, 'x', layout.width ?? 0);
   const height = routeExtent(points, 'y', layout.height ?? 0);
-  return { id: layout.id, children, edges, width, height };
+  return openArrowRows({ id: layout.id, children, edges, width, height });
+};
+
+const openArrowRows = (layout: TerminalLayout): TerminalLayout => {
+  const crowded = layout.edges.flatMap(edgeSections).flatMap(({ section }) => crowdedRow(section));
+  const rows = Array.from(new Set(crowded));
+  if (!rows.length) return layout;
+  const shift = (y: number) => y + rows.filter((row) => Math.round(y) >= row).length;
+  const children = layout.children.map((node) => {
+    const top = node.y ?? 0;
+    const y = shift(top);
+    const height = shift(top + node.height - 1) + 1 - y;
+    return Object.assign({}, node, { y, height });
+  });
+  const edges = layout.edges.map((edge) => shiftEdge(edge, shift));
+  const height = shift(layout.height - 1) + 1;
+  return Object.assign({}, layout, { children, edges, height });
+};
+
+const crowdedRow = (section: ElkEdgeSection) => {
+  const bend = section.bendPoints?.at(-1);
+  const row = Math.round(section.endPoint.y);
+  const crowded = bend !== undefined && Math.round(bend.y) === row - 1;
+  return crowded ? [row] : [];
+};
+
+const shiftEdge = (edge: ElkExtendedEdge, shift: (y: number) => number): ElkExtendedEdge => {
+  const move = (point: ElkPoint): ElkPoint => ({ x: point.x, y: shift(point.y) });
+  const sections = edge.sections?.map((section) => mapSection(section, move));
+  const labels = edge.labels?.map((label) => Object.assign({}, label, { y: shift(label.y ?? 0) }));
+  return Object.assign({}, edge, { sections, labels });
 };
 
 const sectionPoints = (section: ElkEdgeSection) =>
