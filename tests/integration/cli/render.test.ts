@@ -130,3 +130,16 @@ test.each([
     `Subgraph ${id} is not supported in this CLI preview yet.`,
   );
 });
+
+test.each([
+  { name: 'back edge', source: 'flowchart TD\n A[Start] --> B{Ok?}\n B -->|no| A' },
+  { name: 'cycle', source: 'flowchart TD\n A[One] --> B[Two]\n B --> C[Three]\n C --> A' },
+  {
+    name: 'reply',
+    source: 'flowchart TD\n A[Client] --> B[Server]\n B -->|reply| A\n B --> C\n C --> B',
+  },
+])('draws the $name arrow below the top turn of its route', async ({ source }) => {
+  const [turn, arrow] = (await draw(source)).split('\n');
+  expect(turn).toMatch(/^\s*┌─+┐\s*$/u);
+  expect(arrow).toContain('▼');
+});
