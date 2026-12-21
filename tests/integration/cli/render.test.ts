@@ -138,8 +138,10 @@ test.each([
     name: 'reply',
     source: 'flowchart TD\n A[Client] --> B[Server]\n B -->|reply| A\n B --> C\n C --> B',
   },
-])('draws the $name arrow below the top turn of its route', async ({ source }) => {
-  const [turn, arrow] = (await draw(source)).split('\n');
+])('draws every $name arrow below the turn of its route', async ({ source }) => {
+  const output = await draw(source);
+  const [turn, arrow] = output.split('\n');
   expect(turn).toMatch(/^\s*┌─+┐\s*$/u);
   expect(arrow).toContain('▼');
+  expect(output).not.toMatch(/─▼|▼─/u);
 });
