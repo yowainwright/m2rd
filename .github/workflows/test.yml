@@ -95,6 +95,17 @@ jobs:
       - name: Lint
         run: pnpm run lint:ci
 
+      - name: Setup Node.js for the release version
+        if: inputs.increment != ''
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Install release npm
+        if: inputs.increment != ''
+        run: npm install --global npm@12.2.3 --ignore-scripts
+
       - name: Prepare site release version
         if: inputs.increment != ''
         env:
