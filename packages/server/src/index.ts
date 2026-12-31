@@ -129,6 +129,7 @@ const dispatchRequest = async (
 ) => {
   if (context.path === '/mcp') return dispatchMcp(context, options.apiOrigin, protectedMcp);
   if (context.path.startsWith(snapshotsPath)) {
+    context.set('Cache-Control', 'no-store');
     const request = await getWebRequest(context, options.apiOrigin, maximumSaveRequestBytes);
     const peer = snapshotPeer(context, options.trustSnapshotProxy);
     return dispatchSnapshots(request, options.frontendOrigin, services, peer);
@@ -162,8 +163,15 @@ const dispatchSnapshots = async (
   const readsRevision = frozen && request.method === 'GET';
   if (readsRevision) {
     const [, gistId, revision] = frozen;
-    const loaded = await services.readPublic(gistId, revision, peer, request.signal);
-    return Response.json(loaded);
+    const { isPublic, ...loaded } = await services.readPublic(
+      gistId,
+      revision,
+      peer,
+      request.signal,
+    );
+    if (!isPublic) return Response.json(loaded);
+    const headers = { 'Cache-Control': 'public, max-age=0, s-maxage=300' };
+    return Response.json(loaded, { headers });
   }
   if (path !== snapshotsPath) return new Response(null, { status: 404 });
   const account = await verifyBrowserAccount(services.auth, request.headers);

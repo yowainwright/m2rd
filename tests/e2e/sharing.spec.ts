@@ -318,12 +318,17 @@ test('keeps newer edits through a delayed unauthorized save and sign-in', async 
   await expect(page.locator('.react-flow__node').filter({ hasText: 'Newer edit' })).toHaveCount(1);
 });
 
-test('shows an unavailable shared-link error to a first-time visitor', async ({ page }) => {
-  await page.goto(`./ffff-${'a'.repeat(40)}`);
-  const dialog = page.getByRole('dialog', { name: 'Operation error' });
-  await expect(dialog).toContainText('This saved graph is unavailable.');
-  await dialog.getByRole('button', { name: 'Dismiss', exact: true }).click();
+test('shows a missing shared-link error to a first-time visitor', async ({ page }) => {
+  const revision = 'a'.repeat(40);
+  const missing = page.waitForResponse(`${getFixtureApi()}/api/snapshots/ffff/${revision}`);
+  await page.goto(`./ffff-${revision}`);
+  const response = await missing;
+  expect(response.status()).toBe(404);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/m2rd\/$/);
 });
 
 test('discards an unconfirmed save after warning and shares the current edits with a new save ID', async ({

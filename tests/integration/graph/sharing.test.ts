@@ -230,19 +230,35 @@ it('keeps a local sidebar title and canonical link when opening another publishe
   expect(opened.workspaces.find((item) => item.id === workspace.id)).toEqual(summary);
 });
 
-it('leaves a failed snapshot URL before restoring a different local diagram', async () => {
-  const local = await graphRepository.create(localRecords('Local diagram'));
+it.each([{ status: 404 }, { status: 503 }])(
+  'restores a different local diagram after a snapshot responds with $status',
+  async ({ status }) => {
+    const local = await graphRepository.create(localRecords('Local diagram'));
+    const location = { pathname: `/m2rd/ab-${revision}`, search: '' };
+    const history = { replaceState: vi.fn() };
+    vi.stubGlobal('window', { location, history });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(null, { status }))),
+    );
+    const loaded = await Effect.runPromise(loadInitialWorkspace());
+    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/m2rd/');
+    expect(loaded.records?.workspace.id).toBe(local.workspace.id);
+    expect(loaded.sharedError).toBeTruthy();
+  },
+);
+
+it('keeps a rate-limited snapshot URL so the visitor can retry later', async () => {
   const location = { pathname: `/m2rd/ab-${revision}`, search: '' };
   const history = { replaceState: vi.fn() };
   vi.stubGlobal('window', { location, history });
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => Promise.resolve(new Response(null, { status: 503 }))),
+    vi.fn(() => Promise.resolve(new Response(null, { status: 429 }))),
   );
   const loaded = await Effect.runPromise(loadInitialWorkspace());
-  expect(history.replaceState).toHaveBeenCalledWith(null, '', '/m2rd/');
-  expect(loaded.records?.workspace.id).toBe(local.workspace.id);
-  expect(loaded.sharedError).toContain('unavailable');
+  expect(loaded.sharedError).toBeTruthy();
+  expect(history.replaceState).not.toHaveBeenCalled();
 });
 
 it('does not rewrite the URL when a canceled initialization later fails', async () => {
