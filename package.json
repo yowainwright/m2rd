@@ -27,7 +27,7 @@
     "runtime": {
       "name": "node",
       "version": ">=26.12.1 <27",
-      "onFail": "error"
+      "onFail": "download"
     }
   },
   "scripts": {
