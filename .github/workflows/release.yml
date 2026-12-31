@@ -125,6 +125,15 @@ jobs:
           git status --short
           git diff --exit-code
 
+      - name: Setup Node.js for the release version
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Install release npm
+        run: npm install --global npm@12.2.3 --ignore-scripts
+
       - name: Create release
         id: release
         env:
@@ -225,6 +234,9 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
+
+      - name: Install release npm
+        run: npm install --global npm@12.2.3 --ignore-scripts
 
       - name: Publish verified package to npm
         run: |
