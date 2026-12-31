@@ -2,14 +2,16 @@ import { Cache, Effect, Exit, Option } from 'effect';
 import { AdmissionError } from '../utils';
 
 type ReadLimits = { perHour: number; perPeer: number };
+type SnapshotLimits = { views: ReadLimits; upstream: ReadLimits };
 
 const hourMs = 3_600_000;
 
 export const createCachedSnapshotReader = <A>(
   loadRevision: (key: string) => Effect.Effect<A, Error>,
-  limits: ReadLimits,
+  limits: SnapshotLimits,
 ) => {
-  const charge = createPublicReadBudget(limits);
+  const chargeView = createPublicReadBudget(limits.views);
+  const chargeUpstream = createPublicReadBudget(limits.upstream);
   const cache = Effect.runSync(
     Cache.makeWith(loadRevision, {
       capacity: 24,
@@ -18,9 +20,10 @@ export const createCachedSnapshotReader = <A>(
   );
   return (key: string, peer: string, signal: AbortSignal) => {
     const read = Effect.gen(function* () {
+      chargeView(peer);
       const existing = yield* Cache.getOption(cache, key);
       if (Option.isSome(existing)) return existing.value;
-      charge(peer);
+      chargeUpstream(peer);
       return yield* Cache.get(cache, key);
     });
     return Effect.runPromise(read, { signal });
@@ -29,11 +32,14 @@ export const createCachedSnapshotReader = <A>(
 
 const createPublicReadBudget = (limits: ReadLimits) => {
   let recent: { peer: string; time: number }[] = [];
+  const { perHour, perPeer } = limits;
   return (peer: string) => {
     const now = performance.now();
-    const active = recent.filter(({ time }) => now - time < hourMs);
-    const peerReads = active.filter((entry) => entry.peer === peer).length;
-    const exhausted = peerReads >= limits.perPeer || active.length >= limits.perHour;
+    const oldest = recent[0];
+    const expired = oldest && now - oldest.time >= hourMs;
+    const active = expired ? recent.filter(({ time }) => now - time < hourMs) : recent;
+    const peerExhausted = active.filter((entry) => entry.peer === peer).length >= perPeer;
+    const exhausted = peerExhausted || active.length >= perHour;
     if (exhausted) {
       throw new AdmissionError('Snapshot read limit reached. Retry later.');
     }

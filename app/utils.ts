@@ -632,7 +632,10 @@ const loadBrowserWorkspace = async (
   const frozen = parseSnapshotLink(window.location.pathname);
   if (frozen) {
     try {
-      return await openSnapshot(frozen, workspaces, signal);
+      const opened = await openSnapshot(frozen, workspaces, signal);
+      if (opened) return opened;
+      const sharedError = "You've found a popular link. Come back in a bit.";
+      return { records, workspaces, sharedError };
     } catch (cause) {
       signal.throwIfAborted();
       window.history.replaceState(null, '', '/m2rd/');
@@ -673,6 +676,9 @@ const openSnapshot = async (
 ) => {
   const { gistId, revision } = link;
   const response = await fetch(`${apiOrigin}/api/snapshots/${gistId}/${revision}`, { signal });
+  signal.throwIfAborted();
+  if (response.status === 429) return null;
+  if (response.status === 404) throw new Error('This shared diagram could not be found.');
   if (!response.ok) throw new Error('This saved graph is unavailable.');
   const payload = await response.json();
   const snapshot = await Effect.runPromise(decodeSnapshot(JSON.stringify(payload.snapshot)));

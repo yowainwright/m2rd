@@ -80,6 +80,41 @@ it('creates separate secret snapshots and lists their original README links afte
   expect((await readSnapshot(second, signal)).snapshot.records.workspace.name).toBe('Edited share');
 });
 
+it.each([
+  { isPublic: true, cacheControl: 'public, max-age=0, s-maxage=300' },
+  { isPublic: false, cacheControl: 'no-store' },
+])('serves a snapshot with Cache-Control $cacheControl', async ({ isPublic, cacheControl }) => {
+  const { gistId, revision } = await save({ snapshot: await snapshot('Shared diagram') }, author);
+  if (isPublic) markGistPublic(`${gistId}/${revision}`);
+  const fixture = await startAuthFixture();
+  try {
+    const response = await fetch(`${fixture.origin}/api/snapshots/${gistId}/${revision}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe(cacheControl);
+    expect(await response.json()).not.toHaveProperty('isPublic');
+  } finally {
+    await fixture.close();
+  }
+});
+
+it('prevents caching missing and rate-limited snapshot responses', async () => {
+  const fixture = await startAuthFixture();
+  const revision = 'a'.repeat(40);
+  const url = `${fixture.origin}/api/snapshots/ffff/${revision}`;
+  try {
+    for (let index = 0; index < 12; index += 1) {
+      const missing = await fetch(url);
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get('Cache-Control')).toBe('no-store');
+    }
+    const limited = await fetch(url);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('Cache-Control')).toBe('no-store');
+  } finally {
+    await fixture.close();
+  }
+});
+
 it.each([false, true])(
   'recovers a failed README write without another Gist (applied: %s)',
   async (applied) => {
@@ -265,6 +300,33 @@ it('shares one rolling budget across public readers', async () => {
   }
   await expect(read('ab', revision, 'last', signal)).rejects.toMatchObject({ status: 429 });
   expect(upstream).toHaveBeenCalledTimes(48);
+});
+
+it('caps cached snapshot views per visitor and across all visitors for one rolling hour', async () => {
+  const { gistId, revision } = await save({ snapshot: await snapshot('Popular graph') }, author);
+  const upstream = vi.fn(fetch);
+  vi.stubGlobal('fetch', upstream);
+  const read = createPublicSnapshotReader();
+  vi.useFakeTimers({ toFake: ['performance'] });
+  try {
+    const view = await read(gistId, revision, 'reader', signal);
+    for (let index = 1; index < 100; index += 1) {
+      await expect(read(gistId, revision, 'reader', signal)).resolves.toEqual(view);
+    }
+    await expect(read(gistId, revision, 'reader', signal)).rejects.toMatchObject({ status: 429 });
+    for (let index = 100; index < 1_000; index += 1) {
+      const peer = String(Math.floor(index / 100));
+      await read(gistId, revision, peer, signal);
+    }
+    await expect(read(gistId, revision, 'another reader', signal)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(upstream).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(3_600_000);
+    await expect(read(gistId, revision, 'reader', signal)).resolves.toEqual(view);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('stops serving a deleted revision after the five-minute cache lifetime', async () => {
@@ -583,11 +645,11 @@ it('accepts both reconciliation flags when retrying through the authenticated HT
   }
 });
 
-const markGistPublic = (id: string, fallback = fetch) => {
+const markGistPublic = (gistPath: string, fallback = fetch) => {
   const upstream = vi.fn<typeof fetch>(async (input, init) => {
     const response = await fallback(input, init);
     if (init?.method) return response;
-    if (String(input) !== `https://api.github.com/gists/${id}`) return response;
+    if (String(input) !== `https://api.github.com/gists/${gistPath}`) return response;
     const gist = await response.json();
     return Response.json({ ...gist, public: true });
   });

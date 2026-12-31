@@ -69,27 +69,21 @@ run_setup() {
 }
 
 run_pnpm() {
+	if node_path=$(node_bin_dir); then
+		export PATH="$node_path:$PATH"
+	fi
 	wanted_version=$(read_pnpm_version)
-	use_current_pnpm "$wanted_version" && {
+	if use_current_pnpm "$wanted_version"; then
 		pnpm "$@"
-		return 0
-	}
-
-	run_pnpm_with_node "$wanted_version" "$@" && return 0
-	npm exec --package "pnpm@$wanted_version" -- pnpm "$@"
-}
-
-run_pnpm_with_node() {
-	wanted_version=${1:?pnpm version is required}
-	shift
-	node_path=$(node_bin_dir) || return 1
-	PATH="$node_path:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" npm exec --package "pnpm@$wanted_version" -- pnpm "$@"
+	else
+		npm exec --package "pnpm@$wanted_version" -- pnpm "$@"
+	fi
 }
 
 node_bin_dir() {
-	node_version=$(read_node_version)
 	has_command mise || return 1
-	node_dir=$(mise where "node@$node_version")
+	node_version=$(read_node_version) || return 1
+	node_dir=$(mise where "node@$node_version" 2>/dev/null) || return 1
 	printf '%s/bin\n' "$node_dir"
 }
 

@@ -21,6 +21,8 @@ Paste Mermaid into the [web editor](https://jeffry.in/m2rd/), adjust the diagram
 
 Click **Share** to save a snapshot to an unlisted GitHub Gist and copy a link that a guest can open. If you are signed out, the editor opens GitHub sign-in and resumes the save afterward.
 
+To make a shared diagram discoverable on GitHub, open its Gist, choose **Edit**, and change its visibility to **Public**. The same m2rd snapshot link still works. Making a Gist public is permanent and makes its revision history discoverable. [GitHub Gist visibility](https://docs.github.com/en/get-started/writing-on-github/editing-and-sharing-content-with-gists/creating-gists)
+
 ## CLI
 
 ```sh
