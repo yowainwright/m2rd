@@ -112,7 +112,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2
         with:
-          version: 12.2.1
+          version: 12.31.0
           cache: true
           install: false
           runtime: node@26
@@ -124,6 +124,15 @@ jobs:
         run: |
           git status --short
           git diff --exit-code
+
+      - name: Setup Node.js for the release version
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Install release npm
+        run: npm install --global npm@12.2.3 --ignore-scripts
 
       - name: Create release
         id: release
@@ -175,7 +184,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2
         with:
-          version: 12.2.1
+          version: 12.31.0
           cache: true
           install: false
           runtime: node@26
@@ -225,6 +234,9 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
+
+      - name: Install release npm
+        run: npm install --global npm@12.2.3 --ignore-scripts
 
       - name: Publish verified package to npm
         run: |

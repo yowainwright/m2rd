@@ -31,6 +31,18 @@ const graphOutput = z.strictObject({
 });
 const mcpOptions = { legacy: 'reject' } as const;
 const serverInfo = { name: serverPackage.name, version: project.version };
+const textTool = {
+  description: 'Render Mermaid as Unicode or ASCII text.',
+  inputSchema: textInput,
+  annotations: { readOnlyHint: true },
+};
+const graphTool = {
+  description:
+    'Create a graph and save it to an unlisted GitHub Gist. Anyone with the link can view it.',
+  inputSchema: graphInput,
+  outputSchema: graphOutput,
+  annotations: { readOnlyHint: false, destructiveHint: false },
+};
 
 export const createMcp = (
   auth: ReturnType<typeof createAuth>,
@@ -39,33 +51,19 @@ export const createMcp = (
   return (request: Request, account: VerifiedAccount) => {
     const handler = createMcpHandler(() => {
       const server = new McpServer(serverInfo);
-      server.registerTool(
-        'render_text',
-        {
-          description: 'Render Mermaid as Unicode or ASCII text.',
-          inputSchema: textInput,
-        },
-        (input) =>
-          runTool(
-            admit(account.id, (charge) =>
-              renderText({ ...input, tool: 'text' }, request.signal, charge),
-            ),
+      server.registerTool('render_text', textTool, (input) =>
+        runTool(
+          admit(account.id, (charge) =>
+            renderText({ ...input, tool: 'text' }, request.signal, charge),
           ),
+        ),
       );
-      server.registerTool(
-        'create_graph',
-        {
-          description:
-            'Create a graph and save it to an unlisted GitHub Gist. Anyone with the link can view it.',
-          inputSchema: graphInput,
-          outputSchema: graphOutput,
-        },
-        (input) =>
-          runTool(
-            admit(account.id, (charge) =>
-              createGraph({ auth, account }, { ...input, tool: 'graph' }, request.signal, charge),
-            ),
+      server.registerTool('create_graph', graphTool, (input) =>
+        runTool(
+          admit(account.id, (charge) =>
+            createGraph({ auth, account }, { ...input, tool: 'graph' }, request.signal, charge),
           ),
+        ),
       );
       return server;
     }, mcpOptions);

@@ -67,7 +67,10 @@ export const saveSchema = z.strictObject({
 });
 
 export const createPublicSnapshotReader = () => {
-  const read = createCachedSnapshotReader(loadRevision, { perHour: 48, perPeer: 12 });
+  const read = createCachedSnapshotReader(loadRevision, {
+    views: { perHour: 1_000, perPeer: 100 },
+    upstream: { perHour: 48, perPeer: 12 },
+  });
   return (gistId: string, revision: string, peer: string, signal: AbortSignal) => {
     const key = `${gistId}/${revision}`.toLowerCase();
     return read(key, peer, signal);
@@ -76,7 +79,12 @@ export const createPublicSnapshotReader = () => {
 
 export const readSnapshot = async (link: SnapshotLink, signal: AbortSignal) => {
   const { snapshot, entry, gist } = await readRevision(link, { signal });
-  return { snapshot, ownerId: String(gist.owner.id), fileName: entry.fileName };
+  return {
+    snapshot,
+    ownerId: String(gist.owner.id),
+    fileName: entry.fileName,
+    isPublic: gist.public,
+  };
 };
 
 export const discoverSnapshots = async (

@@ -1,0 +1,11 @@
+{
+  "client_id": "https://jeffry.in/m2rd/switchboard.json",
+  "client_name": "Switchboard",
+  "client_uri": "https://jeffry.in/m2rd/",
+  "application_type": "native",
+  "redirect_uris": ["http://localhost/api/remote/m2rd/oauth/callback"],
+  "token_endpoint_auth_method": "none",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "scope": "mcp:tools offline_access"
+}

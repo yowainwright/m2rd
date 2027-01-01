@@ -39,7 +39,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2
         with:
-          version: 12.2.1
+          version: 12.31.0
           cache: true
           install: false
           runtime: node@26
@@ -69,7 +69,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2
         with:
-          version: 12.2.1
+          version: 12.31.0
           cache: true
           install: false
           runtime: node@26
@@ -94,6 +94,17 @@ jobs:
 
       - name: Lint
         run: pnpm run lint:ci
+
+      - name: Setup Node.js for the release version
+        if: inputs.increment != ''
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Install release npm
+        if: inputs.increment != ''
+        run: npm install --global npm@12.2.3 --ignore-scripts
 
       - name: Prepare site release version
         if: inputs.increment != ''
@@ -139,7 +150,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2
         with:
-          version: 12.2.1
+          version: 12.31.0
           cache: true
           install: false
           runtime: node@26

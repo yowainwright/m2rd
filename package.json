@@ -1,6 +1,6 @@
 {
   "name": "m2rd-root",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "m2rd — Mermaid to React Diagrams",
   "author": "Jeff Wainwright <me@jeffry.in> (https://jeffry.in)",
@@ -10,12 +10,24 @@
     "url": "https://github.com/yowainwright/m2rd"
   },
   "type": "module",
-  "packageManager": "pnpm@12.2.1",
+  "packageManager": "pnpm@12.31.0",
   "devEngines": {
+    "packageManager": [
+      {
+        "name": "pnpm",
+        "version": "12.31.0",
+        "onFail": "download"
+      },
+      {
+        "name": "npm",
+        "version": ">=11.5.1",
+        "onFail": "error"
+      }
+    ],
     "runtime": {
       "name": "node",
       "version": ">=26.12.1 <27",
-      "onFail": "error"
+      "onFail": "download"
     }
   },
   "scripts": {
@@ -332,41 +344,15 @@
           "confidence": "possible"
         }
       },
-      "minimatch@11.0.8": {
+      "minimatch@11.0.25": {
         "dependents": {
           "m2rd-root": "minimatch (required by shadcn)"
         },
         "ledger": {
-          "addedDate": "2026-12-03T06:04:32.542Z",
-          "reason": "Security fix: minimatch: Quadratic compile time for long wildcard patterns (regression in 11.0.0 `mergeRows`) (high)",
+          "addedDate": "2026-12-31T10:50:30.997Z",
+          "reason": "Patch minimatch and its glob matcher for GHSA-p9q2-3w37-w9wr, GHSA-x3pc-7mcg-p4r2, and GHSA-69rp-mmxg-f33g. Remove when shadcn resolves a patched version without this override.",
           "source": "security",
-          "securityChecked": true,
-          "securityCheckDate": "2026-12-03T06:04:32.579Z",
-          "securityProvider": "osv",
-          "cves": [
-            "CVE-2026-140008",
-            "CVE-2026-140006"
-          ],
-          "cveDetails": [
-            {
-              "cve": "CVE-2026-140008",
-              "severity": "high",
-              "patchedVersion": "11.0.7"
-            },
-            {
-              "cve": "CVE-2026-140006",
-              "severity": "medium",
-              "patchedVersion": "11.0.8"
-            }
-          ],
-          "severity": "high",
-          "url": "https://github.com/isaacs/minimatch/security/advisories/GHSA-cf2h-pxjq-68xw",
-          "vulnerableRange": ">= 11.0.0 < 11.0.7",
-          "patchedVersion": "11.0.7",
-          "sources": [
-            "osv"
-          ],
-          "confidence": "possible"
+          "url": "https://github.com/advisories/GHSA-p9q2-3w37-w9wr"
         }
       },
       "cross-spawn@7.1.1": {

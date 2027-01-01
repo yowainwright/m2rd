@@ -48,10 +48,13 @@ test('starts fresh graphs with the install-check sequence without saving it', as
   await expect(page.locator('[data-sidebar="menu-button"]')).toHaveCount(0);
 });
 
-test('exports a real 404 page without an app-shell fallback', async ({ request }) => {
+test('exports a real 404 page without an app-shell fallback', async ({ page, request }) => {
   const missing = await request.get('./does-not-exist/');
   expect(missing.status()).toBe(404);
-  const notFound = await request.get('./404.html');
-  expect(notFound.status()).toBe(200);
-  expect(await notFound.text()).toContain('This page could not be found');
+  const notFound = await page.goto('./404.html');
+  expect(notFound?.status()).toBe(200);
+  const editor = page.locator('.cm-content');
+  await expect(editor).toHaveCount(0);
+  await page.getByRole('main').locator('a[href="/m2rd/"]').click();
+  await expect(editor).toBeVisible();
 });
